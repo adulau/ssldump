@@ -73,6 +73,7 @@ other too (but this is just a collateral damage).
 - CentOS, RHEL, Rocky (via [EPEL](https://docs.fedoraproject.org/en-US/epel/)) [ssldump](https://packages.fedoraproject.org/pkgs/ssldump/ssldump/)
 - Debian [ssldump](https://tracker.debian.org/pkg/ssldump)
 - Fedora [ssldump](https://packages.fedoraproject.org/pkgs/ssldump/ssldump/)
+- FreeBSD [ssldump](https://www.freshports.org/net/ssldump/)
 - Kali Linux [ssldump](https://www.kali.org/tools/ssldump/)
 - Ubuntu Linux [ssldump](http://changelogs.ubuntu.com/changelogs/pool/universe/s/ssldump/)
 
