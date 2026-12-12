@@ -61,7 +61,9 @@ if(NOT OPENSSL_FOUND)
 On Debian and Ubuntu systems you can install the required library and header files with
     apt install libssl-dev
 On Fedora systems, with
-    dnf install openssl-devel" )
+    dnf install openssl-devel
+On openSUSE systems, with
+    zypper install libopenssl-devel" )
 endif()
 
 #dnf install openssl-devel libpcap-devel libnet-devel json-c-devel
@@ -73,7 +75,9 @@ if(NOT PCAP_FOUND)
 On Debian and Ubuntu systems you can install the required library and header files with
     apt install libpcap-dev
 On Fedora systems, with
-    dnf install libpcap-devel" )
+    dnf install libpcap-devel
+On openSUSE systems, with
+    zypper install libpcap-devel" )
 endif()
 
 find_package(LIBNET)
@@ -83,7 +87,9 @@ if(NOT LIBNET_FOUND)
 On Debian and Ubuntu systems you can install the required library and header files with
     apt install libnet1-dev
 On Fedora systems, with
-    dnf install libnet-devel" )
+    dnf install libnet-devel
+On openSUSE systems, with
+    zypper install libnet-devel" )
 endif()
 
 find_package(JSONC)
@@ -93,7 +99,9 @@ if(NOT JSONC_FOUND)
 On Debian and Ubuntu systems you can install the required library and header files with
     apt install libjson-c-dev
 On Fedora systems, with
-    dnf install json-c-devel" )
+    dnf install json-c-devel
+On openSUSE systems, with
+    zypper install libjson-c-devel" )
 endif()
 
 add_executable(${PROJECT_NAME} ${SOURCES})

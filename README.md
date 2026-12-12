@@ -89,6 +89,11 @@ On Fedora, CentOS, RHEL & Rocky (as root):
 dnf install git cmake ninja-build gcc openssl-devel libpcap-devel libnet-devel json-c-devel
 ```
 
+On SLES and openSUSE (as root):
+```
+zypper install git cmake ninja gcc libopenssl-devel libpcap-devel libnet-devel libjson-c-devel
+```
+
 On OpenBSD (as root):
 ```
 pkg_add git cmake ninja json-c libnet
