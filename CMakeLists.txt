@@ -159,6 +159,12 @@ if(BUILD_TESTING)
         )
         find_program(OPENSSL_EXECUTABLE openssl)
         if(OPENSSL_EXECUTABLE)
+            add_test(NAME tls12_ecdhe
+                COMMAND ${Python3_EXECUTABLE} -B
+                    ${PROJECT_SOURCE_DIR}/tests/test_tls12_ecdhe.py
+                    $<TARGET_FILE:ssldump>
+                    ${OPENSSL_EXECUTABLE}
+            )
             add_test(NAME tls12_rsa
                 COMMAND ${Python3_EXECUTABLE} -B
                     ${PROJECT_SOURCE_DIR}/tests/test_tls12_rsa.py

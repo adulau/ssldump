@@ -723,52 +723,81 @@ static int decode_HandshakeType_EncryptedExtensions(ssl_obj *ssl,
   return 0;
 }
 
+extern decoder supported_groups_decoder[];
+
+static int decode_server_key_exchange_params(ssl_obj *ssl, Data *data) {
+  int r;
+  UINT4 curve_type, group;
+
+  switch(ssl->cs->kex) {
+    case KEX_DH:
+      SSL_DECODE_OPAQUE_ARRAY(ssl, "DH_p", -65535, P_ND, data, 0);
+      SSL_DECODE_OPAQUE_ARRAY(ssl, "DH_g", -65535, P_ND, data, 0);
+      SSL_DECODE_OPAQUE_ARRAY(ssl, "DH_Ys", -65535, P_ND, data, 0);
+      break;
+    case KEX_RSA:
+      SSL_DECODE_OPAQUE_ARRAY(ssl, "RSA_modulus", -65535, P_ND, data, 0);
+      SSL_DECODE_OPAQUE_ARRAY(ssl, "RSA_exponent", -65535, P_ND, data, 0);
+      break;
+    case KEX_ECDH:
+      SSL_DECODE_UINT8(ssl, "curve_type", P_ND, data, &curve_type);
+      if(curve_type != 3) {
+        P_(P_ND) { explain(ssl, "Unsupported EC curve type %u\n", curve_type); }
+        return R_BAD_DATA;
+      }
+      SSL_DECODE_UINT16(ssl, "named_group", 0, data, &group);
+      P_(P_ND) {
+        char *name;
+        if(ssl_lookup_enum(ssl, supported_groups_decoder, group, &name))
+          explain(ssl, "named_group = 0x%04x\n", group);
+        else
+          explain(ssl, "named_group = %s\n", name);
+      }
+      SSL_DECODE_OPAQUE_ARRAY(ssl, "ECPoint", -255, P_ND, data, 0);
+      break;
+  }
+  return 0;
+}
+
 static int decode_HandshakeType_ServerKeyExchange(ssl_obj *ssl,
                                                   int dir,
                                                   segment *seg,
                                                   Data *data) {
   int r;
+  UINT4 signature_type;
+  struct json_object *jobj = ssl->cur_json_st;
 
-  struct json_object *jobj;
-  jobj = ssl->cur_json_st;
   json_object_object_add(jobj, "handshake_type",
                          json_object_new_string("ServerKeyExchange"));
 
   LF;
   ssl_update_handshake_messages(ssl, data);
-  if(ssl->cs) {
-    P_(P_ND) { explain(ssl, "params\n"); }
-    INDENT_INCR;
+  if(!ssl->cs)
+    return 0;
 
-    switch(ssl->cs->kex) {
-      case KEX_DH:
-        SSL_DECODE_OPAQUE_ARRAY(ssl, "DH_p", -((1 << 15) - 1), P_ND, data, 0);
-        SSL_DECODE_OPAQUE_ARRAY(ssl, "DH_g", -((1 << 15) - 1), P_ND, data, 0);
-        SSL_DECODE_OPAQUE_ARRAY(ssl, "DH_Ys", -((1 << 15) - 1), P_ND, data, 0);
-        break;
-      case KEX_RSA:
-        SSL_DECODE_OPAQUE_ARRAY(ssl, "RSA_modulus", -((1 << 15) - 1), P_ND,
-                                data, 0);
-        SSL_DECODE_OPAQUE_ARRAY(ssl, "RSA_exponent", -((1 << 15) - 1), P_ND,
-                                data, 0);
-        break;
-    }
-    INDENT_POP;
-    SSL_DECODE_OPAQUE_ARRAY(ssl, "signature", -((1 << 15) - 1), P_ND, data, 0);
+  P_(P_ND) { explain(ssl, "params\n"); }
+  INDENT_INCR;
+  r = decode_server_key_exchange_params(ssl, data);
+  INDENT_POP;
+  if(r || ssl->cs->sig == SIG_NONE)
+    return r;
+
+  if(ssl->version == TLSV12_VERSION) {
+    SSL_DECODE_UINT16(ssl, "signature_scheme", 0, data, &signature_type);
+    P_(P_ND) { explain(ssl, "signature_scheme = 0x%04x\n", signature_type); }
   }
-
+  SSL_DECODE_OPAQUE_ARRAY(ssl, "signature", -65535, P_ND, data, 0);
   return 0;
 }
 static int decode_HandshakeType_CertificateRequest(ssl_obj *ssl,
                                                    int dir,
                                                    segment *seg,
                                                    Data *data) {
-  UINT4 len;
-  Data ca;
+  UINT4 len, type, algorithm;
+  Data algorithms, authorities, ca;
   int r;
+  struct json_object *jobj = ssl->cur_json_st;
 
-  struct json_object *jobj;
-  jobj = ssl->cur_json_st;
   json_object_object_add(jobj, "handshake_type",
                          json_object_new_string("CertificateRequest"));
 
@@ -776,20 +805,36 @@ static int decode_HandshakeType_CertificateRequest(ssl_obj *ssl,
   ssl_update_handshake_messages(ssl, data);
   SSL_DECODE_UINT8(ssl, "certificate_types len", 0, data, &len);
   for(; len; len--) {
-    SSL_DECODE_ENUM(ssl, "certificate_types", 1,
-                    client_certificate_type_decoder, P_HL, data, 0);
-    P_(P_HL) { LF; }
-  };
+    SSL_DECODE_UINT8(ssl, "certificate_types", 0, data, &type);
+    P_(P_HL) {
+      char *name;
+      if(ssl_lookup_enum(ssl, client_certificate_type_decoder, type, &name))
+        explain(ssl, "certificate_types 0x%02x\n", type);
+      else
+        explain(ssl, "certificate_types %s\n", name);
+    }
+  }
 
-  SSL_DECODE_UINT16(ssl, "certificate_authorities len", 0, data, &len);
-  while(len) {
-    SSL_DECODE_OPAQUE_ARRAY(ssl, "certificate_authorities", -((1 << 15) - 1), 0,
-                            data, &ca);
+  if(ssl->version == TLSV12_VERSION) {
+    SSL_DECODE_OPAQUE_ARRAY(ssl, "supported_signature_algorithms", -65535, 0,
+                            data, &algorithms);
+    if(algorithms.len < 2 || algorithms.len % 2)
+      return R_BAD_DATA;
+    while(algorithms.len) {
+      SSL_DECODE_UINT16(ssl, "signature_algorithm", 0, &algorithms, &algorithm);
+      P_(P_HL) { explain(ssl, "signature_algorithm = 0x%04x\n", algorithm); }
+    }
+  }
+
+  SSL_DECODE_OPAQUE_ARRAY(ssl, "certificate_authorities", -65535, 0, data,
+                          &authorities);
+  while(authorities.len) {
+    SSL_DECODE_OPAQUE_ARRAY(ssl, "certificate_authority", -65535, 0,
+                            &authorities, &ca);
     explain(ssl, "certificate_authority\n");
     INDENT_INCR;
     sslx_print_dn(ssl, &ca, P_HL);
     INDENT_POP;
-    len -= (ca.len + 2);
   }
   return 0;
 }
@@ -820,7 +865,10 @@ static int decode_HandshakeType_CertificateVerify(ssl_obj *ssl,
 
   LF;
   ssl_update_handshake_messages(ssl, data);
-  if(ssl->version == TLSV13_VERSION) {
+  if(ssl->version == TLSV12_VERSION) {
+    SSL_DECODE_UINT16(ssl, "signature_scheme", 0, data, &signature_type);
+    P_(P_HL) { explain(ssl, "signature_scheme = 0x%04x\n", signature_type); }
+  } else if(ssl->version == TLSV13_VERSION) {
     SSL_DECODE_UINT16(ssl, "signature_type", 0, data, &signature_type);
     if(signature_type == 0x0708) {
       P_(P_HL) { explain(ssl, "signature_type = sm2sig_sm3\n"); }
@@ -830,7 +878,7 @@ static int decode_HandshakeType_CertificateVerify(ssl_obj *ssl,
       P_(P_HL) { explain(ssl, "signature_type = %u\n", signature_type); }
     }
   }
-  SSL_DECODE_OPAQUE_ARRAY(ssl, "Signature", -((1 << 15) - 1), P_HL, data, 0);
+  SSL_DECODE_OPAQUE_ARRAY(ssl, "Signature", -65535, P_HL, data, 0);
   return 0;
 }
 static int decode_HandshakeType_ClientKeyExchange(ssl_obj *ssl,
@@ -862,9 +910,16 @@ static int decode_HandshakeType_ClientKeyExchange(ssl_obj *ssl,
 
         break;
       case KEX_DH:
-        SSL_DECODE_OPAQUE_ARRAY(ssl, "DiffieHellmanClientPublicValue",
-                                -((1 << 7) - 1), P_HL, data, 0);
+        if(data->len)
+          SSL_DECODE_OPAQUE_ARRAY(ssl, "DiffieHellmanClientPublicValue",
+                                  -65535, P_HL, data, 0);
         ssl_process_client_key_exchange(ssl, ssl->decoder, NULL, 0);
+        break;
+      case KEX_ECDH:
+        if(data->len)
+          SSL_DECODE_OPAQUE_ARRAY(ssl, "ECPoint", -255, P_HL, data, 0);
+        ssl_process_client_key_exchange(ssl, ssl->decoder, NULL, 0);
+        break;
     }
   }
   return 0;
@@ -1541,6 +1596,9 @@ decoder client_certificate_type_decoder[] = {
     {2, "dss_sign", decode_client_certificate_type_dss_sign},
     {3, "rsa_fixed_dh", decode_client_certificate_type_rsa_fixed_dh},
     {4, "dss_fixed_dh", decode_client_certificate_type_dss_fixed_dh},
+    {64, "ecdsa_sign", 0},
+    {65, "rsa_fixed_ecdh", 0},
+    {66, "ecdsa_fixed_ecdh", 0},
     {-1}};
 
 static int decode_extension_server_name(ssl_obj *ssl,
