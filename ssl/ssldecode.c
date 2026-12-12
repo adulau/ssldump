@@ -406,6 +406,23 @@ int ssl_process_change_cipher_spec(ssl_obj *ssl,
                                    ssl_decoder *d,
                                    int direction) {
 #ifdef OPENSSL
+  /* In an abbreviated TLS 1.2 handshake the server switches first. A ticket
+     can resume without a session ID or a ClientKeyExchange, so neither
+     normal path may have prepared the record decoders. */
+  if(ssl->version == TLSV12_VERSION && direction == DIR_R2I &&
+     ssl->i_state == SSL_ST_HANDSHAKE && !d->s_to_c_n && !d->c_to_s_n &&
+     ssl->cs && d->server_random && d->ctx->ssl_key_log_file) {
+    r_data_destroy(&d->MS);
+    if(ssl_read_key_log_file(ssl, d) == 0 && d->MS) {
+      int r = ssl_generate_keying_material(ssl, d);
+      if(r) {
+        ssl_destroy_rec_decoder(&d->c_to_s_n);
+        ssl_destroy_rec_decoder(&d->s_to_c_n);
+        return r;
+      }
+    }
+  }
+
   if(ssl->version != TLSV13_VERSION) {
     if(direction == DIR_I2R) {
       d->c_to_s = d->c_to_s_n;
