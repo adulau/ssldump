@@ -61,6 +61,7 @@ typedef struct SSL_CipherSuite_ {
 
 #define KEX_RSA 0x10
 #define KEX_DH 0x11
+#define KEX_ECDH 0x12
 
 #define SIG_RSA 0x20
 #define SIG_DSS 0x21

@@ -52,29 +52,34 @@ def transcript(client_ctx, server_ctx, request):
     return segments
 
 
+def create_test_certificate(root, openssl):
+    key, cert = root / "key.pem", root / "cert.pem"
+    config = root / "openssl.cnf"
+    config.write_text(
+        "[req]\n"
+        "prompt = no\n"
+        "distinguished_name = dn\n"
+        "x509_extensions = server_cert\n"
+        "[dn]\n"
+        "CN = localhost\n"
+        "[server_cert]\n"
+        "subjectAltName = DNS:localhost\n"
+    )
+    subprocess.run(
+        [openssl, "req", "-x509", "-newkey", "rsa:2048", "-nodes",
+         "-config", str(config), "-days", "1",
+         "-keyout", str(key), "-out", str(cert)],
+        check=True,
+        capture_output=True,
+        timeout=30,
+    )
+    return key, cert
+
+
 def main(binary, openssl):
     with tempfile.TemporaryDirectory() as directory:
         root = Path(directory)
-        key, cert = root / "key.pem", root / "cert.pem"
-        config = root / "openssl.cnf"
-        config.write_text(
-            "[req]\n"
-            "prompt = no\n"
-            "distinguished_name = dn\n"
-            "x509_extensions = server_cert\n"
-            "[dn]\n"
-            "CN = localhost\n"
-            "[server_cert]\n"
-            "subjectAltName = DNS:localhost\n"
-        )
-        subprocess.run(
-            [openssl, "req", "-x509", "-newkey", "rsa:2048", "-nodes",
-             "-config", str(config), "-days", "1",
-             "-keyout", str(key), "-out", str(cert)],
-            check=True,
-            capture_output=True,
-            timeout=30,
-        )
+        key, cert = create_test_certificate(root, openssl)
 
         client_ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
         client_ctx.hostname_checks_common_name = False
