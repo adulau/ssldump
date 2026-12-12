@@ -49,11 +49,13 @@
 #include "sslprint.h"
 #include "ssl.enums.h"
 #ifdef OPENSSL
+#include <openssl/crypto.h>
 #include <openssl/err.h>
 #include <openssl/kdf.h>
 #include <openssl/ssl.h>
 #include <openssl/evp.h>
 #include <openssl/md5.h>
+#include <openssl/pem.h>
 #include <openssl/rsa.h>
 #include <openssl/sha.h>
 #include <openssl/x509v3.h>
@@ -68,8 +70,6 @@
       : ((ssl->version == TLSV12_VERSION)                     \
              ? tls12_prf(ssl, secret, usage, rnd1, rnd2, out) \
              : tls_prf(ssl, secret, usage, rnd1, rnd2, out))
-
-static char *ssl_password;
 
 extern char *digests[];
 extern UINT4 SSL_print_flags;
@@ -142,50 +142,90 @@ static int ssl_create_session_lookup_key PROTO_LIST(
 int ssl_save_session PROTO_LIST((ssl_obj * ssl, ssl_decoder *d));
 int ssl_restore_session PROTO_LIST((ssl_obj * ssl, ssl_decoder *d));
 
-/*The password code is not thread safe*/
+#ifdef OPENSSL
 static int password_cb(char *buf, int num, int rwflag, void *userdata) {
-  size_t password_len;
+  const char *password = userdata;
+  size_t password_len = strlen(password);
 
-  if(!ssl_password || num <= 0)
+  if(num <= 0 || password_len >= (size_t)num)
     return 0;
 
-  password_len = strlen(ssl_password);
-  if(password_len >= (size_t)num)
-    return 0;
-
-  memcpy(buf, ssl_password, password_len + 1);
+  memcpy(buf, password, password_len + 1);
   return (int)password_len;
 }
 
+static int read_passphrase(const char *path, char *line, size_t capacity) {
+  FILE *file = fopen(path, "rb");
+  size_t len = 0;
+  int c, ok = 0;
+
+  if(!file)
+    return 0;
+  while((c = fgetc(file)) != EOF && c != '\n') {
+    if(c == '\0' || len == capacity - 1)
+      goto done;
+    line[len++] = c;
+  }
+  if(ferror(file) || (c == EOF && len == 0))
+    goto done;
+  if(c == '\n' && len && line[len - 1] == '\r')
+    len--;
+  line[len] = '\0';
+  ok = 1;
+done:
+  fclose(file);
+  return ok;
+}
+
+static int load_private_key(SSL_CTX *ctx, const char *keyfile,
+                            const char *pass, const char *passfile) {
+  char passphrase[PEM_BUFSIZE];
+  FILE *input = NULL;
+  EVP_PKEY *key = NULL;
+  int ok = 0;
+
+  if(passfile) {
+    if(!read_passphrase(passfile, passphrase, sizeof(passphrase))) {
+      fprintf(stderr, "Unable to read a passphrase from the -W file\n");
+      goto done;
+    }
+    pass = passphrase;
+  }
+
+  input = !strcmp(keyfile, "-") ? stdin : fopen(keyfile, "rb");
+  if(input) {
+    key = PEM_read_PrivateKey(input, NULL, pass ? password_cb : NULL,
+                              (void *)pass);
+    if(key)
+      ok = SSL_CTX_use_PrivateKey(ctx, key);
+  }
+  if(!ok)
+    fprintf(stderr, "Problem loading private key\n");
+
+done:
+  OPENSSL_cleanse(passphrase, sizeof(passphrase));
+  EVP_PKEY_free(key);
+  if(input && input != stdin)
+    fclose(input);
+  return ok;
+}
+#endif
+
 int ssl_decode_ctx_create(ssl_decode_ctx **dp,
-                          char *keyfile,
-                          char *pass,
-                          char *keylogfile) {
+                          const char *keyfile,
+                          const char *pass,
+                          const char *passfile,
+                          const char *keylogfile) {
 #ifdef OPENSSL
   ssl_decode_ctx *d = 0;
   int _status;
 
-  if(!(d = (ssl_decode_ctx *)malloc(sizeof(ssl_decode_ctx))))
+  if(!(d = (ssl_decode_ctx *)calloc(1, sizeof(ssl_decode_ctx))))
     ABORT(R_NO_MEMORY);
   if(!(d->ssl_ctx = SSL_CTX_new(TLS_server_method())))
     ABORT(R_NO_MEMORY);
-  if(keyfile) {
-    if(pass) {
-      ssl_password = pass;
-      SSL_CTX_set_default_passwd_cb(d->ssl_ctx, password_cb);
-    }
-#if 0      
-      if(SSL_CTX_use_certificate_file(d->ssl_ctx,keyfile,SSL_FILETYPE_PEM)!=1){
-        fprintf(stderr,"Problem loading certificate file\n");
-        ABORT(R_INTERNAL);
-      }
-#endif
-    if(SSL_CTX_use_PrivateKey_file(d->ssl_ctx, keyfile, SSL_FILETYPE_PEM) !=
-       1) {
-      fprintf(stderr, "Problem loading private key\n");
-      ABORT(R_INTERNAL);
-    }
-  }
+  if(keyfile && !load_private_key(d->ssl_ctx, keyfile, pass, passfile))
+    ABORT(R_INTERNAL);
   if(!(d->ssl = SSL_new(d->ssl_ctx)))
     ABORT(R_NO_MEMORY);
 
@@ -206,6 +246,8 @@ int ssl_decode_ctx_create(ssl_decode_ctx **dp,
   *dp = d;
   _status = 0;
 abort:
+  if(_status)
+    ssl_decode_ctx_destroy(&d);
   return _status;
 #else
   return 0;

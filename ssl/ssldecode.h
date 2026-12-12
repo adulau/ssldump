@@ -61,8 +61,11 @@
     LF;                \
   }
 
-int ssl_decode_ctx_create PROTO_LIST(
-    (ssl_decode_ctx * *ctx, char *keyfile, char *password, char *keylogfile));
+int ssl_decode_ctx_create PROTO_LIST((ssl_decode_ctx **ctx,
+                                      const char *keyfile,
+                                      const char *password,
+                                      const char *password_file,
+                                      const char *keylogfile));
 int ssl_decode_ctx_destroy(ssl_decode_ctx **dp);
 int ssl_decoder_destroy PROTO_LIST((ssl_decoder * *dp));
 int ssl_decoder_create PROTO_LIST((ssl_decoder * *dp, ssl_decode_ctx *ctx));

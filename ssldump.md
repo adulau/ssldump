@@ -4,7 +4,7 @@
 
 ```
 .na ssldump [ -aAdeFHjnNPqtTvxXyz ] [ -i interface ]
-.ti +8 [ -k keyfile ] [ -l sslkeylogfile ] [ -p password ] [ -r dumpfile ] [ -w outputpcap ]
+.ti +8 [ -k keyfile ] [ -l sslkeylogfile ] [ -p password ] [ -W passfile ] [ -r dumpfile ] [ -w outputpcap ]
 .ti +8 [ -S [ crypto | d | ht | H | nroff ] ] [ expression ]
 
 ```
@@ -88,9 +88,10 @@ _/dev/bpf*_.
 * **-j**  
   Switch output format to JSON. Only stdout is affected by this toggle.
 * **-k** _keyfile_  
-  Use _keyfile_ as the location of the SSL keyfile (OpenSSL format)
-  Previous versions of _ssldump_ automatically looked in ./server.pem.
-  Now you must specify your keyfile every time.
+  Load a PEM private key from _keyfile_. Use **-k -** to read the key from
+  standard input and keep its path out of the ssldump arguments. With **-k -**,
+  specify a capture file by name or use live capture. OpenSSL prompts for
+  encrypted keys when no passphrase option is supplied.
 * **-l** _sslkeylogfile_  
   Use _sslkeylogfile_ as the location of the SSLKEYLOGFILE
   (https://developer.mozilla.org/en-US/docs/Mozilla/Projects/NSS/Key_Log_Format).
@@ -100,7 +101,12 @@ _/dev/bpf*_.
   Attempt to parse ASN.1 when it appears, such as in
   certificates and DNs.
 * **-p** _password_  
-  Use _password_ as the SSL keyfile password.
+  Deprecated. The passphrase is visible in the process arguments. Omit **-p**
+  to enter it interactively or supply **-W** for unattended runs.
+* **-W** _passfile_\
+  Read the private key passphrase from the first line of _passfile_. Restrict
+  access to this file to the account running ssldump. Use with **-k**. This
+  option is mutually exclusive with **-p**.
 * **-P**  
   Don't put the interface into promiscuous mode.
 * **-q**  
@@ -306,9 +312,12 @@ To listen to traffic to the server _romeo_ on port _443_:
 To switch output format to JSON:
     ssldump -ANH -j -i le0 port 443 and host romeo
 
-To decrypt traffic to host _romeo_ 
-_server.pem_ and the password _foobar_:
-    ssldump -Ad -k ~/server.pem -p foobar -i le0 host romeo
+This command decrypts eligible traffic to host _romeo_ and prompts for the
+PEM key's passphrase.
+
+```sh
+ssldump -Ad -k - -i le0 host romeo < ~/server.pem
+```
 
 <a name="output-format"></a>
 

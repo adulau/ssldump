@@ -102,16 +102,45 @@ def main(binary, openssl):
                 packets = connection.read_bytes()
                 stream.write(packets[24:] if index else packets)
 
-        result = subprocess.run(
-            [binary, "-n", "-j", "-r", str(capture), "-k", str(key)],
+        encrypted = root / "encrypted.pem"
+        passfile = root / "passphrase"
+        passphrase = b" test-only passphrase "
+        subprocess.run(
+            [openssl, "pkcs8", "-topk8", "-v2", "aes-256-cbc", "-in", str(key),
+             "-out", str(encrypted), "-passout", "stdin"],
+            input=passphrase + b"\n",
             check=True,
             capture_output=True,
-            text=True,
             timeout=30,
         )
-        records = [json.loads(line) for line in result.stdout.splitlines()]
-        payloads = [record["msg_data"] for record in records if "msg_data" in record]
-        assert payloads == [requests[0], "response", requests[1], "response"], payloads
+        passfile.write_bytes(passphrase + b"\r\n")
+
+        command = [binary, "-n", "-j", "-r", str(capture)]
+        for key_args, key_input in (
+            (["-k", str(key)], None),
+            (["-k", "-", "-W", str(passfile)], encrypted.read_bytes()),
+            (["-k", str(encrypted), "-W", str(passfile)], None),
+            (["-k", str(encrypted), "-p", passphrase.decode()], None),
+        ):
+            result = subprocess.run(
+                [*command, *key_args], input=key_input, check=True,
+                capture_output=True, timeout=30,
+            )
+            records = [json.loads(line) for line in result.stdout.splitlines()]
+            payloads = [record["msg_data"] for record in records if "msg_data" in record]
+            assert payloads == [requests[0], "response", requests[1], "response"], payloads
+
+        passfile.write_bytes(b"incorrect\n")
+        result = subprocess.run(
+            [*command, "-k", str(encrypted), "-W", str(passfile)],
+            capture_output=True, timeout=30,
+        )
+        assert result.returncode > 0 and b"Problem loading private key" in result.stderr, result
+
+        result = subprocess.run(
+            [binary, "-r", "-", "-k", "-"], input=b"", capture_output=True, timeout=30,
+        )
+        assert result.returncode > 0 and b"both require standard input" in result.stderr, result
 
 
 if __name__ == "__main__":
