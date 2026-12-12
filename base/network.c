@@ -71,7 +71,7 @@ int network_handler_create(proto_mod *mod, n_handler **handlerp) {
   int r, _status;
   n_handler *handler = 0;
 
-  if(!(handler = (n_handler *)malloc(sizeof(n_handler))))
+  if(!(handler = (n_handler *)calloc(1, sizeof(n_handler))))
     ABORT(R_NO_MEMORY);
   if(mod->vtbl->create_ctx) {
     if((r = mod->vtbl->create_ctx(mod->handle, &handler->ctx)))

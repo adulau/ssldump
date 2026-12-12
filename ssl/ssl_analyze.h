@@ -82,8 +82,9 @@ extern proto_mod ssl_mod;
 #define SSL_PRINT_ALL 0xfffffff
 
 extern UINT4 SSL_print_flags;
-extern char *SSL_keyfile;
-extern char *SSL_password;
+extern const char *SSL_keyfile;
+extern const char *SSL_password;
+extern const char *SSL_password_file;
 extern char *SSL_keylogfile;
 
 #endif

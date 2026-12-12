@@ -113,7 +113,8 @@ int usage(void) {
           "Usage: ssldump [-r dumpfile] [-i interface] [-l sslkeylogfile] [-w "
           "outpcapfile]\n");
   fprintf(stderr,
-          "               [-k keyfile] [-p password] [-vtaTznsAxVNde]\n");
+          "               [-k keyfile|-] [-W passfile | -p password] "
+          "[-vtaTznsAxVNde]\n");
   fprintf(stderr, "               [filter]\n");
   exit(0);
 }
@@ -376,7 +377,7 @@ int main(int argc, char **argv) {
   signal(SIGUSR1, sig_handler_usr);
   signal(SIGUSR2, sig_handler_usr);
 
-  while((c = getopt(argc, argv, "vr:F:f:S:jyTt:ai:k:l:w:p:znsAxXhHVNdqem:P")) !=
+  while((c = getopt(argc, argv, "vr:F:f:S:jyTt:ai:k:l:w:p:W:znsAxXhHVNdqem:P")) !=
         EOF) {
     switch(c) {
       case 'v':
@@ -415,7 +416,7 @@ int main(int argc, char **argv) {
         interface_name = strdup(optarg);
         break;
       case 'k':
-        SSL_keyfile = strdup(optarg);
+        SSL_keyfile = optarg;
         break;
       case 'l':
         SSL_keylogfile = strdup(optarg);
@@ -428,7 +429,10 @@ int main(int argc, char **argv) {
         }
         break;
       case 'p':
-        SSL_password = strdup(optarg);
+        SSL_password = optarg;
+        break;
+      case 'W':
+        SSL_password_file = optarg;
         break;
       case 'P':
         ++no_promiscuous;
@@ -473,6 +477,14 @@ int main(int argc, char **argv) {
 
   argv += optind;
   argc -= optind;
+
+  if(SSL_password_file && (!SSL_keyfile || SSL_password))
+    err_exit("-W requires -k and cannot be combined with -p", 1);
+  if(SSL_keyfile && !strcmp(SSL_keyfile, "-") && file && !strcmp(file, "-"))
+    err_exit("-k - and -r - both require standard input", 1);
+  if(SSL_password)
+    fprintf(stderr, "Warning: -p exposes the passphrase in process arguments. "
+                    "Omit -p to prompt or use -W with a passphrase file.\n");
 
   if(!file) {
     if(!interface_name) {
@@ -575,12 +587,8 @@ int main(int argc, char **argv) {
     free(file);
   if(interface_name)
     free(interface_name);
-  if(SSL_keyfile)
-    free(SSL_keyfile);
   if(SSL_keylogfile)
     free(SSL_keylogfile);
-  if(SSL_password)
-    free(SSL_password);
   if(logger) {
     logger->vtbl->deinit();
   }
