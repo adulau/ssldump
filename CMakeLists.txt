@@ -134,6 +134,13 @@ include(CTest)
 if(BUILD_TESTING)
     find_package(Python3 COMPONENTS Interpreter)
     if(Python3_Interpreter_FOUND)
+        add_test(NAME application_data_dump
+            COMMAND ${Python3_EXECUTABLE} -B
+                ${PROJECT_SOURCE_DIR}/tests/test_application_data_dump.py
+                $<TARGET_FILE:ssldump>
+                ${PROJECT_SOURCE_DIR}/samples/tls1.3_keyupdates_aes256.pcap
+                ${PROJECT_SOURCE_DIR}/samples/log.txt
+        )
         add_test(NAME fan1_x509
             COMMAND ${Python3_EXECUTABLE}
                 ${PROJECT_SOURCE_DIR}/tests/test_fan1_x509.py

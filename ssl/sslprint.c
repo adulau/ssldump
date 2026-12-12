@@ -554,18 +554,18 @@ int combodump(ssl_obj *ssl, char *name, Data *data) {
 }
 
 int print_data(ssl_obj *ssl, Data *d) {
-  int i, bit8 = 0;
+  int i;
+  int dump = SSL_print_flags & (SSL_PRINT_HEX_ONLY | SSL_PRINT_HEXDUMP);
 
   LF;
-  for(i = 0; i < d->len; i++) {
+  for(i = 0; !dump && i < d->len; i++) {
     if(d->data[i] == 0 ||
        (!isprint(d->data[i]) && !strchr("\r\n\t", d->data[i]))) {
-      bit8 = 1;
-      break;
+      dump = 1;
     }
   }
 
-  if(bit8) {
+  if(dump) {
     INDENT;
     printf("---------------------------------------------------------------\n");
     P_(P_HO) { exdump(ssl, 0, d); }
