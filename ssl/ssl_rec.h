@@ -79,8 +79,11 @@ int ssl3_check_mac(ssl_rec_decoder *d,
                    UINT4 datalen,
                    UCHAR *mac);
 
-#define IS_AEAD_CIPHER(cs)                                                     \
-  (cs->enc == 0x3b || cs->enc == 0x3c || cs->enc == 0x3d || cs->enc == 0x3e || \
-   cs->enc == 0x3f)
-#define IS_CCM_CIPHER(cs) (cs->enc == 0x3e || cs->enc == 0x3f)
+#define IS_CCM_CIPHER(cs)                                                   \
+  ((cs)->enc == ENC_AES128_CCM || (cs)->enc == ENC_AES128_CCM_8 ||          \
+   (cs)->enc == ENC_SM4_CCM)
+#define IS_AEAD_CIPHER(cs)                                                  \
+  ((cs)->enc == ENC_AES128_GCM || (cs)->enc == ENC_AES256_GCM ||            \
+   (cs)->enc == ENC_CHACHA20_POLY1305 || (cs)->enc == ENC_SM4_GCM ||        \
+   IS_CCM_CIPHER(cs))
 #endif

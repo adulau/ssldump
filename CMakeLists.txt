@@ -150,6 +150,16 @@ if(BUILD_TESTING)
                 $<TARGET_FILE:ssldump>
                 ${PROJECT_SOURCE_DIR}/samples/tls1.2_ticket.pcap
         )
+        foreach(mode IN ITEMS gcm ccm)
+            add_test(NAME tls13_sm4_${mode}
+                COMMAND ${Python3_EXECUTABLE}
+                    ${PROJECT_SOURCE_DIR}/tests/test_tls13_sm4.py
+                    $<TARGET_FILE:ssldump>
+                    ${PROJECT_SOURCE_DIR}/samples/tls1.3_sm4_${mode}.pcap
+                    ${mode}
+            )
+            set_tests_properties(tls13_sm4_${mode} PROPERTIES SKIP_RETURN_CODE 77)
+        endforeach()
     endif()
 endif()
 

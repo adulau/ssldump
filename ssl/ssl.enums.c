@@ -821,7 +821,14 @@ static int decode_HandshakeType_CertificateVerify(ssl_obj *ssl,
   LF;
   ssl_update_handshake_messages(ssl, data);
   if(ssl->version == TLSV13_VERSION) {
-    SSL_DECODE_UINT16(ssl, "signature_type", P_HL, data, &signature_type);
+    SSL_DECODE_UINT16(ssl, "signature_type", 0, data, &signature_type);
+    if(signature_type == 0x0708) {
+      P_(P_HL) { explain(ssl, "signature_type = sm2sig_sm3\n"); }
+      json_object_object_add(jobj, "signature_scheme",
+                             json_object_new_string("sm2sig_sm3"));
+    } else {
+      P_(P_HL) { explain(ssl, "signature_type = %u\n", signature_type); }
+    }
   }
   SSL_DECODE_OPAQUE_ARRAY(ssl, "Signature", -((1 << 15) - 1), P_HL, data, 0);
   return 0;
@@ -1060,6 +1067,8 @@ decoder cipher_suite_decoder[] = {
     {195, "TLS_DHE_DSS_WITH_CAMELLIA_256_CBC_SHA256", 0},
     {196, "TLS_DHE_RSA_WITH_CAMELLIA_256_CBC_SHA256", 0},
     {197, "TLS_DH_anon_WITH_CAMELLIA_256_CBC_SHA256", 0},
+    {198, "TLS_SM4_GCM_SM3", 0},
+    {199, "TLS_SM4_CCM_SM3", 0},
     {255, "TLS_EMPTY_RENEGOTIATION_INFO_SCSV", 0},
     {4865, "TLS_AES_128_GCM_SHA256", 0},
     {4866, "TLS_AES_256_GCM_SHA384", 0},
@@ -1638,7 +1647,8 @@ static int decode_extension(ssl_obj *ssl, int dir, segment *seg, Data *data) {
 decoder supported_groups_decoder[] = {
     {0x0017, "secp256r1", 0}, {0x0018, "secp384r1", 0},
     {0x0019, "secp521r1", 0}, {0x001d, "x25519", 0},
-    {0x001e, "x448", 0},      {0x0100, "ffdhe2048", 0},
+    {0x001e, "x448", 0},      {0x0029, "curveSM2", 0},
+    {0x0100, "ffdhe2048", 0},
     {0x0101, "ffdhe3072", 0}, {0x0102, "ffdhe4096", 0},
     {0x0103, "ffdhe6144", 0}, {0x0104, "ffdhe8192", 0},
     {-1}
