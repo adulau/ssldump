@@ -285,24 +285,16 @@ int ssl_expand_record(ssl_obj *ssl,
     if(!(SSL_print_flags & SSL_PRINT_JSON))
       LF;
   } else {
-    // try to save unencrypted data to logger
-    // we must save record with type "application_data" (this is unencrypted
-    // data)
-    if(ssl->version == TLSV13_VERSION) {
-      ct = d.data[--d.len];  // In TLS 1.3 ct is stored in the end for encrypted records
-      if(ct == 23) {
-        if(logger) {
-          logger->vtbl->data(ssl->logger_obj, d.data, d.len, direction);
-        }
-      }
+    if(ssl->version == TLSV13_VERSION && ct == 23) {
+      /* TLSInnerPlaintext ends with the content type and optional zero padding. */
+      while(d.len && d.data[d.len - 1] == 0)
+        d.len--;
+      if(!d.len)
+        ERETURN(SSL_BAD_DATA);
+      ct = d.data[--d.len];
     }
-    else {
-      if(ct == 23) {
-        if(logger) {
-          logger->vtbl->data(ssl->logger_obj, d.data, d.len, direction);
-        }
-      }
-    }
+    if(ct == 23 && logger)
+      logger->vtbl->data(ssl->logger_obj, d.data, d.len, direction);
     if((r = ssl_decode_switch(ssl, ContentType_decoder, ct, direction, q,
                               &d))) {
       if(!(SSL_print_flags & SSL_PRINT_JSON))

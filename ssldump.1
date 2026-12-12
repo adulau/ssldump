@@ -186,6 +186,10 @@ Now you must specify your keyfile every time.
 .BI \-l " sslkeylogfile"
 Use \fIsslkeylogfile\fP as the location of the SSLKEYLOGFILE
 (https://developer.mozilla.org/en-US/docs/Mozilla/Projects/NSS/Key_Log_Format).
+For the TLS 1.3 ShangMi suites TLS_SM4_GCM_SM3 and TLS_SM4_CCM_SM3
+(RFC 8998), supply the client and server handshake and application traffic
+secrets. Decryption requires SM3 and the selected SM4 mode, available in
+the default provider of OpenSSL 3.1 and later.
 .TP
 .B \-n
 Don't try to resolve host names from IP addresses.

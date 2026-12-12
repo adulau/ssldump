@@ -68,7 +68,8 @@ struct ssl_rec_decoder_ {
   UINT8 seq;
 };
 
-char *digests[] = {"MD5", "SHA1", "SHA224", "SHA256", "SHA384", "SHA512", NULL};
+char *digests[] = {"MD5", "SHA1", "SHA224", "SHA256", "SHA384", "SHA512",
+                   "SM3", NULL};
 
 char *ciphers[] = {
     "DES",         "3DES",
@@ -80,6 +81,7 @@ char *ciphers[] = {
     "aes-256-gcm", "ChaCha20-Poly1305",
     "aes-128-ccm",
     "aes-128-ccm",  // for ccm 8, uses the same cipher
+    "SM4-GCM",      "SM4-CCM",
 };
 
 static int tls_check_mac PROTO_LIST((ssl_rec_decoder * d,
@@ -101,13 +103,25 @@ int ssl_create_rec_decoder(ssl_rec_decoder **dp,
   ssl_rec_decoder *dec = 0;
 #ifdef OPENSSL
   const EVP_CIPHER *ciph = 0;
+#if OPENSSL_VERSION_MAJOR >= 3
+  EVP_CIPHER *fetched = NULL;
+#endif
   int iv_len = ssl->version == TLSV13_VERSION ? 12 : ssl->cs->block;
 
-  /* Find the SSLeay cipher */
   if(ssl->cs->enc != ENC_NULL) {
-    ciph = (EVP_CIPHER *)EVP_get_cipherbyname(ciphers[ssl->cs->enc - 0x30]);
-    if(!ciph)
-      ABORT(R_INTERNAL);
+    const char *name = ciphers[ssl->cs->enc - 0x30];
+    ciph = EVP_get_cipherbyname(name);
+#if OPENSSL_VERSION_MAJOR >= 3
+    /* SM4-GCM and SM4-CCM are available only through the provider API. */
+    if(!ciph) {
+      fetched = EVP_CIPHER_fetch(NULL, name, NULL);
+      ciph = fetched;
+    }
+#endif
+    if(!ciph) {
+      fprintf(stderr, "OpenSSL cipher unavailable: %s\n", name);
+      ABORT(SSL_CANT_DO_CIPHER);
+    }
   } else {
     ciph = EVP_enc_null();
   }
@@ -140,12 +154,16 @@ int ssl_create_rec_decoder(ssl_rec_decoder **dp,
   if(!(dec->evp = EVP_CIPHER_CTX_new()))
     ABORT(R_NO_MEMORY);
   EVP_CIPHER_CTX_init(dec->evp);
-  EVP_CipherInit(dec->evp, ciph, sk, iv, 0);
+  if(!EVP_CipherInit(dec->evp, ciph, sk, iv, 0))
+    ABORT(SSL_CANT_DO_CIPHER);
 #endif
 
   *dp = dec;
   _status = 0;
 abort:
+#if defined(OPENSSL) && OPENSSL_VERSION_MAJOR >= 3
+  EVP_CIPHER_free(fetched);
+#endif
   if(_status) {
     ssl_destroy_rec_decoder(&dec);
   }
@@ -202,6 +220,8 @@ int tls13_decode_rec_data(ssl_obj *ssl,
     fprintf(stderr, "Non aead cipher in tls13\n");
     ABORT(-1);
   }
+  if(inl <= taglen)
+    ABORT(SSL_BAD_MAC);
   memcpy(aead_nonce, d->implicit_iv->data, 12);
   for(i = 0; i < 8; i++) {  // AEAD NONCE according to RFC TLS1.3
     aead_nonce[12 - 1 - i] ^= ((d->seq >> (i * 8)) & 0xFF);

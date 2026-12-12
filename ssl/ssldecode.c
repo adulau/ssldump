@@ -462,7 +462,9 @@ int ssl_decode_record(ssl_obj *ssl,
     ssl->record_encryption = REC_PLAINTEXT;
     return 0;
   } else if(!rd) {
-    if(state & SSL_ST_SENT_CHANGE_CIPHER_SPEC) {
+    /* TLS 1.3 does not require a compatibility ChangeCipherSpec. */
+    if(ssl->version == TLSV13_VERSION ||
+       (state & SSL_ST_SENT_CHANGE_CIPHER_SPEC)) {
       ssl->record_encryption = REC_CIPHERTEXT;
       return SSL_NO_DECRYPT;
     } else {
@@ -1109,6 +1111,12 @@ static int hkdf_expand_label(ssl_obj *ssl,
   int r = -1;
   size_t outlen = length;
   EVP_PKEY_CTX *pctx;
+  const char *digest = digests[ssl->cs->dig - 0x40];
+  const EVP_MD *md = EVP_get_digestbyname(digest);
+  if(!md) {
+    fprintf(stderr, "OpenSSL digest unavailable: %s\n", digest);
+    return -1;
+  }
 
   pctx = EVP_PKEY_CTX_new_id(EVP_PKEY_HKDF, NULL);
 
@@ -1143,8 +1151,7 @@ static int hkdf_expand_label(ssl_obj *ssl,
     fprintf(stderr, "EVP_PKEY_CTX_hkdf_mode failed\n");
     goto abort;
   }
-  if(EVP_PKEY_CTX_set_hkdf_md(
-         pctx, EVP_get_digestbyname(digests[ssl->cs->dig - 0x40])) <= 0) {
+  if(EVP_PKEY_CTX_set_hkdf_md(pctx, md) <= 0) {
     fprintf(stderr, "EVP_PKEY_CTX_set_hkdf_md failed\n");
     goto abort;
   }

@@ -82,6 +82,8 @@ typedef struct SSL_CipherSuite_ {
 #define ENC_CHACHA20_POLY1305 0x3d
 #define ENC_AES128_CCM 0x3e
 #define ENC_AES128_CCM_8 0x3f
+#define ENC_SM4_GCM 0x40
+#define ENC_SM4_CCM 0x41
 
 #define DIG_MD5 0x40
 #define DIG_SHA 0x41
@@ -89,6 +91,7 @@ typedef struct SSL_CipherSuite_ {
 #define DIG_SHA256 0x43 /* these values, but whatever, just adding on */
 #define DIG_SHA384 0x44
 #define DIG_SHA512 0x45
+#define DIG_SM3 0x46
 
 int ssl_find_cipher PROTO_LIST((int num, SSL_CipherSuite **cs));
 
