@@ -114,6 +114,19 @@ ninja -C build
 (optional, as root) ninja -C build install
 ```
 
+## Static Linux binaries
+
+New GitHub releases include statically linked Linux builds for `x86_64` and
+`aarch64`. Download the archive for your architecture and `SHA256SUMS` from the
+[releases page](https://github.com/adulau/ssldump/releases), then verify the
+download before extracting it:
+
+```sh
+sha256sum --ignore-missing -c SHA256SUMS
+tar -xzf ssldump-linux-x86_64.tar.gz
+./ssldump-linux-x86_64/bin/ssldump -v
+```
+
 ## Regression tests
 
 When Python 3 is available, CMake registers regression tests with CTest. After
