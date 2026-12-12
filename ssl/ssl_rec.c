@@ -50,7 +50,6 @@
 #include "ssl.enums.h"
 #ifdef OPENSSL
 #include <openssl/ssl.h>
-#include <openssl/hmac.h>
 #include <openssl/evp.h>
 #include <openssl/err.h>
 #endif
@@ -153,7 +152,6 @@ int ssl_create_rec_decoder(ssl_rec_decoder **dp,
 
   if(!(dec->evp = EVP_CIPHER_CTX_new()))
     ABORT(R_NO_MEMORY);
-  EVP_CIPHER_CTX_init(dec->evp);
   if(!EVP_CipherInit(dec->evp, ciph, sk, iv, 0))
     ABORT(SSL_CANT_DO_CIPHER);
 #endif
@@ -432,43 +430,45 @@ static int tls_check_mac(ssl_rec_decoder *d,
                          UCHAR *iv,
                          UINT4 ivlen,
                          UCHAR *mac) {
-  HMAC_CTX *hm = HMAC_CTX_new();
-  if(!hm)
-    ERETURN(R_NO_MEMORY);
-  const EVP_MD *md;
-  UINT4 l;
-  UCHAR buf[128];
+  const EVP_MD *md = EVP_get_digestbyname(digests[d->cs->dig - 0x40]);
+  EVP_MD_CTX *ctx;
+  EVP_PKEY *key;
+  UCHAR header[13], digest[EVP_MAX_MD_SIZE];
+  size_t digest_len = sizeof(digest);
+  int _status;
 
-  md = EVP_get_digestbyname(digests[d->cs->dig - 0x40]);
-  HMAC_Init_ex(hm, d->mac_key->data, d->mac_key->len, md, NULL);
+  if(!iv)
+    ivlen = 0;
+  if(!md || ivlen > datalen)
+    return SSL_BAD_MAC;
 
-  fmt_seq(d->seq, buf);
-  d->seq++;
-  HMAC_Update(hm, buf, 8);
-  buf[0] = ct;
-  HMAC_Update(hm, buf, 1);
+  ctx = EVP_MD_CTX_new();
+  if(!ctx)
+    return R_NO_MEMORY;
+  key = EVP_PKEY_new_mac_key(EVP_PKEY_HMAC, NULL,
+                            d->mac_key->data, d->mac_key->len);
 
-  buf[0] = MSB(ver);
-  buf[1] = LSB(ver);
-  HMAC_Update(hm, buf, 2);
+  fmt_seq(d->seq++, header);
+  header[8] = ct;
+  header[9] = MSB(ver);
+  header[10] = LSB(ver);
+  header[11] = MSB(datalen);
+  header[12] = LSB(datalen);
 
-  buf[0] = MSB(datalen);
-  buf[1] = LSB(datalen);
-  HMAC_Update(hm, buf, 2);
+  /* Encrypt-then-MAC authenticates the explicit IV before the ciphertext. */
+  if(!key || EVP_DigestSignInit(ctx, NULL, md, NULL, key) != 1 ||
+     EVP_DigestSignUpdate(ctx, header, sizeof(header)) != 1 ||
+     (ivlen && EVP_DigestSignUpdate(ctx, iv, ivlen) != 1) ||
+     EVP_DigestSignUpdate(ctx, data, datalen - ivlen) != 1 ||
+     EVP_DigestSignFinal(ctx, digest, &digest_len) != 1 ||
+     digest_len != d->cs->dig_len || CRYPTO_memcmp(mac, digest, digest_len))
+    ABORT(SSL_BAD_MAC);
 
-  /* for encrypt-then-mac with an explicit IV */
-  if(ivlen && iv) {
-    HMAC_Update(hm, iv, ivlen);
-    HMAC_Update(hm, data, datalen - ivlen);
-  } else
-    HMAC_Update(hm, data, datalen);
-
-  HMAC_Final(hm, buf, &l);
-  if(memcmp(mac, buf, l))
-    ERETURN(SSL_BAD_MAC);
-
-  HMAC_CTX_free(hm);
-  return 0;
+  _status = 0;
+abort:
+  EVP_MD_CTX_free(ctx);
+  EVP_PKEY_free(key);
+  return _status;
 }
 
 int ssl3_check_mac(ssl_rec_decoder *d,
