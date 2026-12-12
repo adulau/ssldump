@@ -44,6 +44,7 @@ set(SOURCES
 	ssl/ssldecode.c
 	ssl/sslprint.c
 	ssl/ssl.enums.c
+	ssl/fan.c
 	ssl/sslxprint.c
 	ssl/ciphersuites.c
 	ssl/ssl_rec.c
@@ -146,6 +147,12 @@ if(BUILD_TESTING)
                 ${PROJECT_SOURCE_DIR}/tests/test_fan1_x509.py
                 $<TARGET_FILE:ssldump>
                 ${PROJECT_SOURCE_DIR}/samples/tls1.2_aes256.pcap
+        )
+        add_test(NAME fan1_fanything
+            COMMAND ${Python3_EXECUTABLE}
+                ${PROJECT_SOURCE_DIR}/tests/test_fan1_fanything.py
+                $<TARGET_FILE:ssldump>
+                ${PROJECT_SOURCE_DIR}/tests/fixtures/fan1-fanything.pcap
         )
         add_test(NAME pcap_endpoints
             COMMAND ${Python3_EXECUTABLE}

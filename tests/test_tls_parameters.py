@@ -84,6 +84,9 @@ def check_offered_parameters(binary):
     assert hello["ja3_str"].split(",")[2:4] == [
         "10-0-13-43-45-50-51-58", "4588-10794-29"
     ], hello
+    assert hello["fan1_tls_features"].endswith(
+        "|g=4588-29|p=|sv=772|alpn=|sig=2052-2308"
+    ), hello
     assert hello["signature_algorithms"] == [
         {"id": 0x0804, "name": "rsa_pss_rsae_sha256"},
         {"id": 0x0904, "name": "mldsa44"},
