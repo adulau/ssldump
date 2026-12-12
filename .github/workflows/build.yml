@@ -15,13 +15,15 @@ jobs:
     runs-on: ${{ matrix.os }}
     strategy:
       matrix:
-        os: [ubuntu-latest, macos-latest]
-        compiler: [cc, clang, gcc-12]
-        exclude:
-          - os: macos-latest
+        include:
+          - os: ubuntu-latest
             compiler: cc
-          - os: macos-latest
+          - os: ubuntu-latest
+            compiler: clang
+          - os: ubuntu-24.04 # The 26.04 runner image omits GCC 12.
             compiler: gcc-12
+          - os: macos-latest
+            compiler: clang
     steps:
       - name: Checkout code
         uses: actions/checkout@v7.0.1
@@ -30,7 +32,9 @@ jobs:
         env:
           CC: ${{ matrix.compiler }}
       - name: Install Linux dependencies
-        run: sudo apt install cmake ninja-build libssl-dev libpcap-dev libnet1-dev libjson-c-dev
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake ninja-build libssl-dev libpcap-dev libnet1-dev libjson-c-dev
         if: ${{ runner.os == 'Linux' }}
       - name: Install macOS dependencies
         run: |
