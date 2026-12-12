@@ -32,7 +32,9 @@ jobs:
         env:
           CC: ${{ matrix.compiler }}
       - name: Install Linux dependencies
-        run: sudo apt install cmake ninja-build libssl-dev libpcap-dev libnet1-dev libjson-c-dev
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake ninja-build libssl-dev libpcap-dev libnet1-dev libjson-c-dev
         if: ${{ runner.os == 'Linux' }}
       - name: Install macOS dependencies
         run: |
