@@ -54,6 +54,13 @@
 #include <openssl/x509.h>
 #include <openssl/x509v3.h>
 #include <openssl/sha.h>
+
+/* OpenSSL 4 returns a const extension, and the readers accept it as const. */
+#if OPENSSL_VERSION_MAJOR >= 4
+typedef const X509_EXTENSION sslx_extension;
+#else
+typedef X509_EXTENSION sslx_extension;
+#endif
 #endif
 
 #define BUFSIZE 1024
@@ -115,7 +122,8 @@ static char *fanx_oid(const ASN1_OBJECT *obj, char *buf, size_t len) {
 }
 static void fanx_add_certificate_json(ssl_obj *ssl,
                                        struct json_object *cert_obj,
-                                       X509 *x) {
+                                       X509 *x,
+                                       int serial_len) {
   char subj[BUFSIZE], iss[BUFSIZE], sig[128], tbssig[128], spki[128];
   char extbuf[2048];
   const ASN1_OBJECT *sigobj = NULL, *tbssigobj = NULL;
@@ -140,7 +148,7 @@ static void fanx_add_certificate_json(ssl_obj *ssl,
                     X509_getm_notAfter(x)))
     days = pday + (psec ? 1 : 0);
   for(i = 0; i < ext_count; i++) {
-    X509_EXTENSION *ex = X509_get_ext(x, i);
+    sslx_extension *ex = X509_get_ext(x, i);
     char oid[128];
     fanx_oid(X509_EXTENSION_get_object(ex), oid, sizeof(oid));
     snprintf(extbuf + strlen(extbuf), sizeof(extbuf) - strlen(extbuf),
@@ -155,7 +163,8 @@ static void fanx_add_certificate_json(ssl_obj *ssl,
              strlen(subj) + strlen(iss) + strlen(sig) + strlen(tbssig) +
                  strlen(spki) + strlen(extbuf) + 256,
              "x509|server|idx=|ver=%ld|serial_len=%d|sig=%s|tbs_sig=%s|issuer=%s|subject=%s|valid_days=%d|spki_alg=%s|spki_param=|pk_bits=%d|san=|ku=|eku=|bc=|ski=|aki=|pol=|aia=|crldp=|nc=|ext=%s",
-             X509_get_version(x), X509_get_serialNumber(x)->length, sig, tbssig, iss, subj, days, spki, pk_bits, extbuf);
+             X509_get_version(x), serial_len, sig, tbssig, iss, subj, days,
+             spki, pk_bits, extbuf);
     fp = fanx_fingerprint(features);
     if(fp) {
       json_object_object_add(cert_obj, "fan1_x509_features",
@@ -173,14 +182,10 @@ static void fanx_add_certificate_json(ssl_obj *ssl,
 #endif
 
 static int sslx__print_dn PROTO_LIST((ssl_obj * ssl, char *x));
-#ifdef OPENSSL
-static int sslx__print_serial PROTO_LIST((ssl_obj * ssl, ASN1_INTEGER *a));
-#endif
 
 int sslx_print_certificate(ssl_obj *ssl, Data *data, int pf) {
 #ifdef OPENSSL
   X509 *x = 0;
-  ASN1_INTEGER *a;
 #endif
   UCHAR *d;
   int _status;
@@ -193,7 +198,8 @@ int sslx_print_certificate(ssl_obj *ssl, Data *data, int pf) {
     char *b64_cert;
 
     char *serial_str = NULL;
-    Data data_tmp;
+    const ASN1_INTEGER *serial_number;
+    Data serial;
 
     struct json_object *jobj;
     jobj = ssl->cur_json_st;
@@ -229,17 +235,21 @@ int sslx_print_certificate(ssl_obj *ssl, Data *data, int pf) {
                            json_object_new_string(buf));
     sslx__print_dn(ssl, buf);
     INDENT_POP;
-    a = X509_get_serialNumber(x);
+    serial_number = X509_get0_serialNumber(x);
+    /* exstr and exdump only read this borrowed view of the serial bytes. */
+    INIT_DATA(serial, (UCHAR *)ASN1_STRING_get0_data(serial_number),
+              ASN1_STRING_length(serial_number));
     explain(ssl, "Serial ");
-    if(!(serial_str = (char *)calloc(1, sizeof(char) * (a->length * 3))))
+    if(!(serial_str = calloc((size_t)serial.len * 3 + 1, 1)))
       ABORT(R_NO_MEMORY);
-    INIT_DATA(data_tmp, a->data, a->length);
-    exstr(ssl, serial_str, &data_tmp);
+    exstr(ssl, serial_str, &serial);
     json_object_object_add(cert_obj, "cert_serial",
                            json_object_new_string(serial_str));
     free(serial_str);
-    sslx__print_serial(ssl, a);
-    fanx_add_certificate_json(ssl, cert_obj, x);
+    if(serial.len == 0)
+      printf("0");
+    exdump(ssl, 0, &serial);
+    fanx_add_certificate_json(ssl, cert_obj, x, serial.len);
 
     ext = X509_get_ext_count(x);
     if(ext > 0) {
@@ -249,8 +259,8 @@ int sslx_print_certificate(ssl_obj *ssl, Data *data, int pf) {
       explain(ssl, "Extensions\n");
       INDENT_INCR;
       for(i = 0; i < ext; i++) {
-        X509_EXTENSION *ex;
-        ASN1_OBJECT *obj;
+        sslx_extension *ex;
+        const ASN1_OBJECT *obj;
 
         ex = X509_get_ext(x, i);
         obj = X509_EXTENSION_get_object(ex);
@@ -351,17 +361,3 @@ static int sslx__print_dn(ssl_obj *ssl, char *x) {
 
   return 0;
 }
-
-#ifdef OPENSSL
-static int sslx__print_serial(ssl_obj *ssl, ASN1_INTEGER *a) {
-  Data d;
-
-  if(a->length == 0)
-    printf("0");
-
-  INIT_DATA(d, a->data, a->length);
-  exdump(ssl, 0, &d);
-
-  return 0;
-}
-#endif
