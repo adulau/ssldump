@@ -29,7 +29,7 @@ For more details, check the man page.
 
 ## FAN/1 passive fingerprints
 
-ssldump can emit [FAN/1](https://github.com/fanything-project/fanything/) fingerprints, a passive fingerprint format from the fanything project. The fingerprints are produced automatically in JSON output (`-j`) when the corresponding handshake data is present; no extra command-line option is required.
+ssldump emits passive SHA-256 [FAN/1](https://github.com/fanything-project/fanything/) fingerprints in JSON output (`-j`) for decoded TLS handshakes. Use `-N` to include X.509 certificate fingerprints.
 
 For TLS handshakes, ClientHello and ServerHello JSON objects include:
 
@@ -44,10 +44,10 @@ For certificate messages, each certificate object in `cert_chain` can include:
 A quick way to inspect these values from a capture is:
 
 ```sh
-./ssldump -r yourcapture.pcap -j | jq 'select(.fan1_tls_fp != null or .cert_chain != null) | {handshake_type, fan1_tls_features, fan1_tls_fp, cert_chain}'
+./ssldump -r yourcapture.pcap -j -N | jq 'select(.fan1_tls_fp != null or .cert_chain != null) | {handshake_type, fan1_tls_features, fan1_tls_fp, cert_chain}'
 ```
 
-The TLS FAN/1 feature string is derived from the same decoded ClientHello/ServerHello data used for JA3/JA3S, while filtering GREASE values. Certificate FAN/1 feature strings are derived from X.509 metadata such as version, serial length, signature algorithms, issuer, subject, validity duration, public-key algorithm and size, and extension OIDs.
+The feature strings follow fanything's canonical passive profile. ClientHello includes supported versions, ALPN and signature algorithms. ServerHello follows fanything's extension filtering for stable fingerprints across full and resumed handshakes. Each X.509 fingerprint includes the certificate's chain position, validity, encoded public key size, names and extension features. This normalization changes SHA-256 FAN/1 values previously emitted by ssldump.
 
 ## How can I lookup ja3 hashes?
 

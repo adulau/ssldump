@@ -47,7 +47,8 @@
 #ifndef _sslxprint_h
 #define _sslxprint_h
 
-int sslx_print_certificate PROTO_LIST((ssl_obj * ssl, Data *data, int pf));
+int sslx_print_certificate PROTO_LIST(
+    (ssl_obj * ssl, Data *data, int pf, unsigned index));
 int sslx_print_dn PROTO_LIST((ssl_obj * ssl, Data *data, int pf));
 
 #endif

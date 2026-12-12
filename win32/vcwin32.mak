@@ -182,6 +182,7 @@ CLEAN :
 	-@erase "$(OBJ_DIR)\tcppack.obj"
 	-@erase "$(OBJ_DIR)\null_analyze.obj"
 	-@erase "$(OBJ_DIR)\ciphersuites.obj"
+	-@erase "$(OBJ_DIR)\fan.obj"
 	-@erase "$(OBJ_DIR)\ssl.enums.obj"
 	-@erase "$(OBJ_DIR)\ssl_analyze.obj"
 	-@erase "$(OBJ_DIR)\ssl_rec.obj"
@@ -206,6 +207,7 @@ LINK_OBJS= \
 	"$(OBJ_DIR)\tcppack.obj" \
 	"$(OBJ_DIR)\null_analyze.obj" \
 	"$(OBJ_DIR)\ciphersuites.obj" \
+	"$(OBJ_DIR)\fan.obj" \
 	"$(OBJ_DIR)\ssl.enums.obj" \
 	"$(OBJ_DIR)\ssl_analyze.obj" \
 	"$(OBJ_DIR)\ssl_rec.obj" \
@@ -281,6 +283,11 @@ $(OBJ_DIR)\null_analyze.obj: $(ANALYZE_NULL_SRCDIR)\null_analyze.c
 $(OBJ_DIR)\ciphersuites.obj: $(ANALYZE_SSL_SRCDIR)\ciphersuites.c
 	$(CC) $(CFLAGS) /Fo$@ $(ANALYZE_SSL_SRCDIR)\ciphersuites.c
 
+$(OBJ_DIR)\fan.obj: $(ANALYZE_SSL_SRCDIR)\fan.h
+$(OBJ_DIR)\fan.obj: $(ANALYZE_SSL_SRCDIR)\fan.c
+	$(CC) $(CFLAGS) /Fo$@ $(ANALYZE_SSL_SRCDIR)\fan.c
+
+$(OBJ_DIR)\ssl.enums.obj: $(ANALYZE_SSL_SRCDIR)\fan.h
 $(OBJ_DIR)\ssl.enums.obj: $(ANALYZE_SSL_SRCDIR)\ssl.enums.h
 $(OBJ_DIR)\ssl.enums.obj: $(ANALYZE_SSL_SRCDIR)\ssl.enums.c
 	$(CC) $(CFLAGS) /Fo$@ $(ANALYZE_SSL_SRCDIR)\ssl.enums.c
@@ -300,6 +307,7 @@ $(OBJ_DIR)\sslprint.obj: $(ANALYZE_SSL_SRCDIR)\sslprint.h
 $(OBJ_DIR)\sslprint.obj: $(ANALYZE_SSL_SRCDIR)\sslprint.c
 	$(CC) $(CFLAGS) /Fo$@ $(ANALYZE_SSL_SRCDIR)\sslprint.c
 
+$(OBJ_DIR)\sslxprint.obj: $(ANALYZE_SSL_SRCDIR)\fan.h
 $(OBJ_DIR)\sslxprint.obj: $(ANALYZE_SSL_SRCDIR)\sslxprint.h
 $(OBJ_DIR)\sslxprint.obj: $(ANALYZE_SSL_SRCDIR)\sslxprint.c
 	$(CC) $(CFLAGS) /Fo$@ $(ANALYZE_SSL_SRCDIR)\sslxprint.c
