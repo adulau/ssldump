@@ -105,7 +105,8 @@ endif()
 
 add_definitions(-DLINUX)
 add_definitions(-DOPENSSL)
-add_definitions(-D_DEFAULT_SOURCE=1)
+# Older glibc, such as 2.17, needs _BSD_SOURCE to select the BSD TCP fields.
+add_definitions(-D_DEFAULT_SOURCE=1 -D_BSD_SOURCE=1)
 
 target_include_directories(ssldump
     PRIVATE 
