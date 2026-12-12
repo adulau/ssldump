@@ -1951,9 +1951,16 @@ static int decode_parameter_vector(ssl_obj *ssl, Data *data, const char *label,
       return r;
     }
     add_tls_parameter(ssl, list, label, table, id);
-    if(fingerprint)
-      offset += snprintf(fingerprint + offset, capacity - offset, "%s%u",
-                         offset ? "-" : "", id);
+    if(fingerprint) {
+      size_t remaining = capacity - offset;
+      int written = snprintf(fingerprint + offset, remaining, "%s%u",
+                             offset ? "-" : "", id);
+      if(written < 0 || (size_t)written >= remaining) {
+        free(fingerprint);
+        return R_INTERNAL;
+      }
+      offset += (size_t)written;
+    }
   }
 
   if(ja3) {
