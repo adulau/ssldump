@@ -158,9 +158,9 @@ SMTP STARTTLS. As a side effect, since \fIssldump\fP can't tell
 whether plaintext is traffic before the initiation of an
 SSL connection or just a regular TCP connection, this allows
 you to use \fIssldump\fP to sniff any TCP connection.
-\fIssldump\fP will automatically detect ASCII data and display it
-directly to the screen. non-ASCII data is displayed as hex
-dumps. See also -X.
+\fIssldump\fP displays ASCII directly and non-ASCII data as a hex dump
+with a printable character column. Use \fB\-x\fP or \fB\-X\fP to select
+a dump format for all application data.
 .TP
 .B \-e
 Print absolute timestamps instead of relative timestamps.
@@ -242,14 +242,12 @@ Display version and copyright information.
 Use \fIoutputpcap\fP as the destination for decrypted packets.
 .TP
 .B \-x
-Print each record in hex, as well as decoding it.
+Print each SSL/TLS record in hex, as well as decoding it. With \fB\-d\fP,
+also display application data in hexadecimal and printable character columns.
 .TP
 .B \-X
-When the -d option is used, binary data is automatically printed
-in two columns with a hex dump on the left and the printable characters
-on the right. -X suppresses the display of the printable characters,
-thus making it easier to cut and paste the hex data into some other
-program.
+With \fB\-d\fP, display all application data in hexadecimal only, including
+printable ASCII.
 .TP
 .B \-y
 Decorate the output for processing with nroff/troff. Not very
