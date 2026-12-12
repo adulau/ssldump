@@ -15,6 +15,31 @@ static int fan_is_grease(UINT4 v) {
   return ((v & 0x0f0f) == 0x0a0a) && (((v >> 8) & 0xff) == (v & 0xff));
 }
 
+static char *print_tls_parameter(ssl_obj *ssl, const char *label,
+                                 decoder *table, UINT4 id, UINT4 print_flags) {
+  char *name = NULL;
+
+  ssl_lookup_enum(ssl, table, id, &name);
+  P_(print_flags) {
+    if(name)
+      explain(ssl, "%s: %s (0x%04x)\n", label, name, id);
+    else
+      explain(ssl, "%s: 0x%04x\n", label, id);
+  }
+  return name;
+}
+
+static void add_tls_parameter(ssl_obj *ssl, struct json_object *list,
+                              const char *label, decoder *table, UINT4 id) {
+  char *name = print_tls_parameter(ssl, label, table, id, SSL_PRINT_ALL);
+  struct json_object *entry = json_object_new_object();
+
+  json_object_object_add(entry, "id", json_object_new_int(id));
+  if(name)
+    json_object_object_add(entry, "name", json_object_new_string(name));
+  json_object_array_add(list, entry);
+}
+
 static char *fan_append_uint(char *s, UINT4 v) {
   char tmp[16];
   size_t old = s ? strlen(s) : 0;
@@ -128,6 +153,8 @@ static int decode_ContentType_Alert(ssl_obj *ssl,
                                     segment *seg,
                                     Data *data) {
   int r;
+  UINT4 level, description;
+  char *name;
   struct json_object *jobj;
 
   if(ssl->record_encryption == REC_CIPHERTEXT) {
@@ -142,20 +169,20 @@ static int decode_ContentType_Alert(ssl_obj *ssl,
 
   jobj = ssl->cur_json_st;
   json_object_object_add(jobj, "msg_type", json_object_new_string("Alert"));
-
-  P_(P_HL) {
-    LF;
-    SSL_DECODE_ENUM(ssl, "level", 1, AlertLevel_decoder, P_HL, data, 0);
-    LF;
-    SSL_DECODE_ENUM(ssl, "value", 1, AlertDescription_decoder, P_HL, data, 0);
-    LF;
-  }
-  else {
-    SSL_DECODE_ENUM(ssl, 0, 1, AlertLevel_decoder, SSL_PRINT_ALL, data, 0);
-    SSL_DECODE_ENUM(ssl, 0, 1, AlertDescription_decoder, SSL_PRINT_ALL, data,
-                    0);
-    LF;
-  }
+  SSL_DECODE_UINT8(ssl, NULL, 0, data, &level);
+  SSL_DECODE_UINT8(ssl, NULL, 0, data, &description);
+  LF;
+  name = print_tls_parameter(ssl, "level", AlertLevel_decoder, level,
+                             SSL_PRINT_ALL);
+  if(name)
+    json_object_object_add(jobj, "alert_level", json_object_new_string(name));
+  name = print_tls_parameter(ssl, "description", AlertDescription_decoder,
+                             description, SSL_PRINT_ALL);
+  json_object_object_add(jobj, "alert_description_code",
+                         json_object_new_int(description));
+  if(name)
+    json_object_object_add(jobj, "alert_description",
+                           json_object_new_string(name));
   return 0;
 }
 static int decode_ContentType_Handshake(ssl_obj *ssl,
@@ -230,6 +257,10 @@ decoder ContentType_decoder[] = {
     {21, "Alert", decode_ContentType_Alert},
     {22, "Handshake", decode_ContentType_Handshake},
     {23, "application_data", decode_ContentType_application_data},
+    {24, "heartbeat", 0},
+    {25, "tls12_cid", 0},
+    {26, "ACK", 0},
+    {27, "return_routability_check", 0},
     {-1}};
 
 static int decode_HandshakeType_HelloRequest(ssl_obj *ssl,
@@ -725,6 +756,12 @@ static int decode_HandshakeType_EncryptedExtensions(ssl_obj *ssl,
 
 extern decoder supported_groups_decoder[];
 
+static decoder ec_curve_types_decoder[] = {
+    {1, "explicit_prime", 0},
+    {2, "explicit_char2", 0},
+    {3, "named_curve", 0},
+    {-1}};
+
 static int decode_server_key_exchange_params(ssl_obj *ssl, Data *data) {
   int r;
   UINT4 curve_type, group;
@@ -740,7 +777,9 @@ static int decode_server_key_exchange_params(ssl_obj *ssl, Data *data) {
       SSL_DECODE_OPAQUE_ARRAY(ssl, "RSA_exponent", -65535, P_ND, data, 0);
       break;
     case KEX_ECDH:
-      SSL_DECODE_UINT8(ssl, "curve_type", P_ND, data, &curve_type);
+      SSL_DECODE_UINT8(ssl, "curve_type", 0, data, &curve_type);
+      print_tls_parameter(ssl, "curve_type", ec_curve_types_decoder, curve_type,
+                          P_ND);
       if(curve_type != 3) {
         P_(P_ND) { explain(ssl, "Unsupported EC curve type %u\n", curve_type); }
         return R_BAD_DATA;
@@ -851,6 +890,61 @@ static int decode_HandshakeType_ServerHelloDone(ssl_obj *ssl,
   ssl_update_handshake_messages(ssl, data);
   return 0;
 }
+static decoder signature_scheme_decoder[] = {
+    {0x0201, "rsa_pkcs1_sha1", 0},
+    {0x0203, "ecdsa_sha1", 0},
+    {0x0401, "rsa_pkcs1_sha256", 0},
+    {0x0403, "ecdsa_secp256r1_sha256", 0},
+    {0x0420, "rsa_pkcs1_sha256_legacy", 0},
+    {0x0501, "rsa_pkcs1_sha384", 0},
+    {0x0503, "ecdsa_secp384r1_sha384", 0},
+    {0x0520, "rsa_pkcs1_sha384_legacy", 0},
+    {0x0601, "rsa_pkcs1_sha512", 0},
+    {0x0603, "ecdsa_secp521r1_sha512", 0},
+    {0x0620, "rsa_pkcs1_sha512_legacy", 0},
+    {0x0704, "eccsi_sha256", 0},
+    {0x0705, "iso_ibs1", 0},
+    {0x0706, "iso_ibs2", 0},
+    {0x0707, "iso_chinese_ibs", 0},
+    {0x0708, "sm2sig_sm3", 0},
+    {0x0709, "gostr34102012_256a", 0},
+    {0x070a, "gostr34102012_256b", 0},
+    {0x070b, "gostr34102012_256c", 0},
+    {0x070c, "gostr34102012_256d", 0},
+    {0x070d, "gostr34102012_512a", 0},
+    {0x070e, "gostr34102012_512b", 0},
+    {0x070f, "gostr34102012_512c", 0},
+    {0x0710, "bign-with-hbelt", 0},
+    {0x0711, "bign-with-bash384", 0},
+    {0x0712, "bign-with-bash512", 0},
+    {0x0804, "rsa_pss_rsae_sha256", 0},
+    {0x0805, "rsa_pss_rsae_sha384", 0},
+    {0x0806, "rsa_pss_rsae_sha512", 0},
+    {0x0807, "ed25519", 0},
+    {0x0808, "ed448", 0},
+    {0x0809, "rsa_pss_pss_sha256", 0},
+    {0x080a, "rsa_pss_pss_sha384", 0},
+    {0x080b, "rsa_pss_pss_sha512", 0},
+    {0x081a, "ecdsa_brainpoolP256r1tls13_sha256", 0},
+    {0x081b, "ecdsa_brainpoolP384r1tls13_sha384", 0},
+    {0x081c, "ecdsa_brainpoolP512r1tls13_sha512", 0},
+    {0x0904, "mldsa44", 0},
+    {0x0905, "mldsa65", 0},
+    {0x0906, "mldsa87", 0},
+    {0x0911, "slhdsa_sha2_128s", 0},
+    {0x0912, "slhdsa_sha2_128f", 0},
+    {0x0913, "slhdsa_sha2_192s", 0},
+    {0x0914, "slhdsa_sha2_192f", 0},
+    {0x0915, "slhdsa_sha2_256s", 0},
+    {0x0916, "slhdsa_sha2_256f", 0},
+    {0x0917, "slhdsa_shake_128s", 0},
+    {0x0918, "slhdsa_shake_128f", 0},
+    {0x0919, "slhdsa_shake_192s", 0},
+    {0x091a, "slhdsa_shake_192f", 0},
+    {0x091b, "slhdsa_shake_256s", 0},
+    {0x091c, "slhdsa_shake_256f", 0},
+    {-1}};
+
 static int decode_HandshakeType_CertificateVerify(ssl_obj *ssl,
                                                   int dir,
                                                   segment *seg,
@@ -865,18 +959,17 @@ static int decode_HandshakeType_CertificateVerify(ssl_obj *ssl,
 
   LF;
   ssl_update_handshake_messages(ssl, data);
-  if(ssl->version == TLSV12_VERSION) {
-    SSL_DECODE_UINT16(ssl, "signature_scheme", 0, data, &signature_type);
-    P_(P_HL) { explain(ssl, "signature_scheme = 0x%04x\n", signature_type); }
-  } else if(ssl->version == TLSV13_VERSION) {
+  if(ssl->version == TLSV12_VERSION || ssl->version == TLSV13_VERSION) {
+    char *name;
+
     SSL_DECODE_UINT16(ssl, "signature_type", 0, data, &signature_type);
-    if(signature_type == 0x0708) {
-      P_(P_HL) { explain(ssl, "signature_type = sm2sig_sm3\n"); }
+    name = print_tls_parameter(ssl, "signature_scheme", signature_scheme_decoder,
+                               signature_type, P_HL);
+    json_object_object_add(jobj, "signature_scheme_id",
+                           json_object_new_int(signature_type));
+    if(name)
       json_object_object_add(jobj, "signature_scheme",
-                             json_object_new_string("sm2sig_sm3"));
-    } else {
-      P_(P_HL) { explain(ssl, "signature_type = %u\n", signature_type); }
-    }
+                             json_object_new_string(name));
   }
   SSL_DECODE_OPAQUE_ARRAY(ssl, "Signature", -65535, P_HL, data, 0);
   return 0;
@@ -965,16 +1058,28 @@ decoder HandshakeType_decoder[] = {
     {0, "HelloRequest", decode_HandshakeType_HelloRequest},
     {1, "ClientHello", decode_HandshakeType_ClientHello},
     {2, "ServerHello", decode_HandshakeType_ServerHello},
+    {3, "HelloVerifyRequest", 0},
     {4, "SessionTicket", decode_HandshakeType_SessionTicket},
+    {5, "EndOfEarlyData", 0},
+    {6, "HelloRetryRequest_RESERVED", 0},
     {8, "EncryptedExtensions", decode_HandshakeType_EncryptedExtensions},
+    {9, "RequestConnectionId", 0},
+    {10, "NewConnectionId", 0},
     {11, "Certificate", decode_HandshakeType_Certificate},
     {12, "ServerKeyExchange", decode_HandshakeType_ServerKeyExchange},
     {13, "CertificateRequest", decode_HandshakeType_CertificateRequest},
     {14, "ServerHelloDone", decode_HandshakeType_ServerHelloDone},
     {15, "CertificateVerify", decode_HandshakeType_CertificateVerify},
     {16, "ClientKeyExchange", decode_HandshakeType_ClientKeyExchange},
+    {17, "ClientCertificateRequest", 0},
     {20, "Finished", decode_HandshakeType_Finished},
+    {21, "CertificateURL", 0},
+    {22, "CertificateStatus", 0},
+    {23, "SupplementalData", 0},
     {24, "KeyUpdate", decode_HandshakeType_KeyUpdate},
+    {25, "CompressedCertificate", 0},
+    {26, "EKTKey", 0},
+    {254, "message_hash", 0},
     {-1}};
 
 decoder cipher_suite_decoder[] = {
@@ -1055,6 +1160,12 @@ decoder cipher_suite_decoder[] = {
     {107, "TLS_DHE_RSA_WITH_AES_256_CBC_SHA256", 0},
     {108, "TLS_DH_anon_WITH_AES_128_CBC_SHA256", 0},
     {109, "TLS_DH_anon_WITH_AES_256_CBC_SHA256", 0},
+    {110, "TLS_ASCONAEAD128_ASCONHASH256", 0},
+    {111, "TLS_ASCONAEAD128_SHA256", 0},
+    {112, "TLS_AES_128_GCM_ASCONHASH256", 0},
+    {113, "TLS_AES_128_CCM_ASCONHASH256", 0},
+    {114, "TLS_BELT_CHE256_BELT_HASH", 0},
+    {115, "TLS_BASH_PRG_AE2561_BASH256", 0},
     {132, "TLS_RSA_WITH_CAMELLIA_256_CBC_SHA", 0},
     {133, "TLS_DH_DSS_WITH_CAMELLIA_256_CBC_SHA", 0},
     {134, "TLS_DH_RSA_WITH_CAMELLIA_256_CBC_SHA", 0},
@@ -1129,6 +1240,8 @@ decoder cipher_suite_decoder[] = {
     {4867, "TLS_CHACHA20_POLY1305_SHA256", 0},
     {4868, "TLS_AES_128_CCM_SHA256", 0},
     {4869, "TLS_AES_128_CCM_8_SHA256", 0},
+    {4870, "TLS_AEGIS_256_SHA512", 0},
+    {4871, "TLS_AEGIS_128L_SHA256", 0},
     {22016, "TLS_FALLBACK_SCSV", 0},
     {49153, "TLS_ECDH_ECDSA_WITH_NULL_SHA", 0},
     {49154, "TLS_ECDH_ECDSA_WITH_RC4_128_SHA", 0},
@@ -1305,6 +1418,19 @@ decoder cipher_suite_decoder[] = {
     {49325, "TLS_ECDHE_ECDSA_WITH_AES_256_CCM", 0},
     {49326, "TLS_ECDHE_ECDSA_WITH_AES_128_CCM_8", 0},
     {49327, "TLS_ECDHE_ECDSA_WITH_AES_256_CCM_8", 0},
+    {49328, "TLS_ECCPWD_WITH_AES_128_GCM_SHA256", 0},
+    {49329, "TLS_ECCPWD_WITH_AES_256_GCM_SHA384", 0},
+    {49330, "TLS_ECCPWD_WITH_AES_128_CCM_SHA256", 0},
+    {49331, "TLS_ECCPWD_WITH_AES_256_CCM_SHA384", 0},
+    {49332, "TLS_SHA256_SHA256", 0},
+    {49333, "TLS_SHA384_SHA384", 0},
+    {49408, "TLS_GOSTR341112_256_WITH_KUZNYECHIK_CTR_OMAC", 0},
+    {49409, "TLS_GOSTR341112_256_WITH_MAGMA_CTR_OMAC", 0},
+    {49410, "TLS_GOSTR341112_256_WITH_28147_CNT_IMIT", 0},
+    {49411, "TLS_GOSTR341112_256_WITH_KUZNYECHIK_MGM_L", 0},
+    {49412, "TLS_GOSTR341112_256_WITH_MAGMA_MGM_L", 0},
+    {49413, "TLS_GOSTR341112_256_WITH_KUZNYECHIK_MGM_S", 0},
+    {49414, "TLS_GOSTR341112_256_WITH_MAGMA_MGM_S", 0},
     {52392, "TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256", 0},
     {52393, "TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256", 0},
     {52394, "TLS_DHE_RSA_WITH_CHACHA20_POLY1305_SHA256", 0},
@@ -1312,6 +1438,10 @@ decoder cipher_suite_decoder[] = {
     {52396, "TLS_ECDHE_PSK_WITH_CHACHA20_POLY1305_SHA256", 0},
     {52397, "TLS_DHE_PSK_WITH_CHACHA20_POLY1305_SHA256", 0},
     {52398, "TLS_RSA_PSK_WITH_CHACHA20_POLY1305_SHA256", 0},
+    {53249, "TLS_ECDHE_PSK_WITH_AES_128_GCM_SHA256", 0},
+    {53250, "TLS_ECDHE_PSK_WITH_AES_256_GCM_SHA384", 0},
+    {53251, "TLS_ECDHE_PSK_WITH_AES_128_CCM_8_SHA256", 0},
+    {53253, "TLS_ECDHE_PSK_WITH_AES_128_CCM_SHA256", 0},
     // DRAFT-IETF-TLS-ECC
     {71, "TLS_ECDH_ECDSA_WITH_NULL_SHA", 0},
     {72, "TLS_ECDH_ECDSA_WITH_RC4_128_SHA", 0},
@@ -1545,6 +1675,7 @@ decoder AlertDescription_decoder[] = {
     {30, "decompression_failure",
      decode_AlertDescription_decompression_failure},
     {40, "handshake_failure", decode_AlertDescription_handshake_failure},
+    {41, "no_certificate_RESERVED", 0},
     {42, "bad_certificate", decode_AlertDescription_bad_certificate},
     {43, "unsupported_certificate",
      decode_AlertDescription_unsupported_certificate},
@@ -1556,13 +1687,26 @@ decoder AlertDescription_decoder[] = {
     {49, "access_denied", decode_AlertDescription_access_denied},
     {50, "decode_error", decode_AlertDescription_decode_error},
     {51, "decrypt_error", decode_AlertDescription_decrypt_error},
+    {52, "too_many_cids_requested", 0},
     {60, "export_restriction", decode_AlertDescription_export_restriction},
     {70, "protocol_version", decode_AlertDescription_protocol_version},
     {71, "insufficient_security",
      decode_AlertDescription_insufficient_security},
     {80, "internal_error", decode_AlertDescription_internal_error},
+    {86, "inappropriate_fallback", 0},
     {90, "user_canceled", decode_AlertDescription_user_canceled},
     {100, "no_renegotiation", decode_AlertDescription_no_renegotiation},
+    {109, "missing_extension", 0},
+    {110, "unsupported_extension", 0},
+    {111, "certificate_unobtainable_RESERVED", 0},
+    {112, "unrecognized_name", 0},
+    {113, "bad_certificate_status_response", 0},
+    {114, "bad_certificate_hash_value_RESERVED", 0},
+    {115, "unknown_psk_identity", 0},
+    {116, "certificate_required", 0},
+    {117, "general_error", 0},
+    {120, "no_application_protocol", 0},
+    {121, "ech_required", 0},
     {-1}};
 
 decoder compression_method_decoder[] = {{0, "NULL", 0}, {-1}};
@@ -1596,9 +1740,14 @@ decoder client_certificate_type_decoder[] = {
     {2, "dss_sign", decode_client_certificate_type_dss_sign},
     {3, "rsa_fixed_dh", decode_client_certificate_type_rsa_fixed_dh},
     {4, "dss_fixed_dh", decode_client_certificate_type_dss_fixed_dh},
+    {5, "rsa_ephemeral_dh_RESERVED", 0},
+    {6, "dss_ephemeral_dh_RESERVED", 0},
+    {20, "fortezza_dms_RESERVED", 0},
     {64, "ecdsa_sign", 0},
     {65, "rsa_fixed_ecdh", 0},
     {66, "ecdsa_fixed_ecdh", 0},
+    {67, "gost_sign256", 0},
+    {68, "gost_sign512", 0},
     {-1}};
 
 static int decode_extension_server_name(ssl_obj *ssl,
@@ -1702,110 +1851,140 @@ static int decode_extension(ssl_obj *ssl, int dir, segment *seg, Data *data) {
 }
 
 decoder supported_groups_decoder[] = {
-    {0x0017, "secp256r1", 0}, {0x0018, "secp384r1", 0},
-    {0x0019, "secp521r1", 0}, {0x001d, "x25519", 0},
-    {0x001e, "x448", 0},      {0x0029, "curveSM2", 0},
+    {0x0001, "sect163k1", 0},
+    {0x0002, "sect163r1", 0},
+    {0x0003, "sect163r2", 0},
+    {0x0004, "sect193r1", 0},
+    {0x0005, "sect193r2", 0},
+    {0x0006, "sect233k1", 0},
+    {0x0007, "sect233r1", 0},
+    {0x0008, "sect239k1", 0},
+    {0x0009, "sect283k1", 0},
+    {0x000a, "sect283r1", 0},
+    {0x000b, "sect409k1", 0},
+    {0x000c, "sect409r1", 0},
+    {0x000d, "sect571k1", 0},
+    {0x000e, "sect571r1", 0},
+    {0x000f, "secp160k1", 0},
+    {0x0010, "secp160r1", 0},
+    {0x0011, "secp160r2", 0},
+    {0x0012, "secp192k1", 0},
+    {0x0013, "secp192r1", 0},
+    {0x0014, "secp224k1", 0},
+    {0x0015, "secp224r1", 0},
+    {0x0016, "secp256k1", 0},
+    {0x0017, "secp256r1", 0},
+    {0x0018, "secp384r1", 0},
+    {0x0019, "secp521r1", 0},
+    {0x001a, "brainpoolP256r1", 0},
+    {0x001b, "brainpoolP384r1", 0},
+    {0x001c, "brainpoolP512r1", 0},
+    {0x001d, "x25519", 0},
+    {0x001e, "x448", 0},
+    {0x001f, "brainpoolP256r1tls13", 0},
+    {0x0020, "brainpoolP384r1tls13", 0},
+    {0x0021, "brainpoolP512r1tls13", 0},
+    {0x0022, "GC256A", 0},
+    {0x0023, "GC256B", 0},
+    {0x0024, "GC256C", 0},
+    {0x0025, "GC256D", 0},
+    {0x0026, "GC512A", 0},
+    {0x0027, "GC512B", 0},
+    {0x0028, "GC512C", 0},
+    {0x0029, "curveSM2", 0},
+    {0x002a, "bign-curve256v1", 0},
+    {0x002b, "bign-curve384v1", 0},
+    {0x002c, "bign-curve512v1", 0},
     {0x0100, "ffdhe2048", 0},
-    {0x0101, "ffdhe3072", 0}, {0x0102, "ffdhe4096", 0},
-    {0x0103, "ffdhe6144", 0}, {0x0104, "ffdhe8192", 0},
-    {-1}
-};
-// Extension #10 supported_groups (renamed from "elliptic_curves")
+    {0x0101, "ffdhe3072", 0},
+    {0x0102, "ffdhe4096", 0},
+    {0x0103, "ffdhe6144", 0},
+    {0x0104, "ffdhe8192", 0},
+    {0x0200, "MLKEM512", 0},
+    {0x0201, "MLKEM768", 0},
+    {0x0202, "MLKEM1024", 0},
+    {0x11e9, "SecP256r1MLKEM512", 0},
+    {0x11ea, "MLKEM512X25519", 0},
+    {0x11eb, "SecP256r1MLKEM768", 0},
+    {0x11ec, "X25519MLKEM768", 0},
+    {0x11ed, "SecP384r1MLKEM1024", 0},
+    {0x11ee, "curveSM2MLKEM768", 0},
+    {0x11ef, "MLKEM1024X448", 0},
+    {0x6399, "X25519Kyber768Draft00", 0},
+    {0x639a, "SecP256r1Kyber768Draft00", 0},
+    {0xff01, "arbitrary_explicit_prime_curves", 0},
+    {0xff02, "arbitrary_explicit_char2_curves", 0},
+    {-1}};
+
+/* Consume the complete extension before interpreting its parameter list. */
+static int decode_parameter_vector(ssl_obj *ssl, Data *data, const char *label,
+                                   decoder *table, int width, char **ja3) {
+  Data extension, values;
+  struct json_object *list;
+  char *fingerprint = NULL;
+  size_t offset = 0;
+  size_t capacity = 0;
+  UINT4 id;
+  int r;
+
+  SSL_DECODE_OPAQUE_ARRAY(ssl, NULL, -65535, 0, data, &extension);
+  SSL_DECODE_OPAQUE_ARRAY(ssl, NULL, width == 1 ? -255 : -65535, 0,
+                          &extension, &values);
+  if(extension.len || !values.len || values.len % width)
+    return R_BAD_DATA;
+
+  if(ja3) {
+    /* At most five decimal digits and one separator per ID. */
+    capacity = (values.len / width) * 6 + 1;
+    fingerprint = calloc(capacity, 1);
+    if(!fingerprint)
+      return R_NO_MEMORY;
+  }
+
+  list = json_object_new_array();
+  json_object_object_add(ssl->cur_json_st, label, list);
+  LF;
+  while(values.len) {
+    r = ssl_decode_uintX(ssl, NULL, width, 0, &values, &id);
+    if(r) {
+      free(fingerprint);
+      return r;
+    }
+    add_tls_parameter(ssl, list, label, table, id);
+    if(fingerprint)
+      offset += snprintf(fingerprint + offset, capacity - offset, "%s%u",
+                         offset ? "-" : "", id);
+  }
+
+  if(ja3) {
+    free(*ja3);
+    *ja3 = fingerprint;
+  }
+  return 0;
+}
+
 static int decode_extension_supported_groups(ssl_obj *ssl,
                                              int dir,
                                              segment *seg,
                                              Data *data) {
-  int r, p;
-  UINT4 l, g;
-  char *ja3_ec_str = NULL;
-  SSL_DECODE_UINT16(ssl, "extension length", 0, data, &l);
-
-  if(dir == DIR_I2R) {
-    SSL_DECODE_UINT16(ssl, "supported_groups list length", 0, data, &l);
-    LF;
-    while(l) {
-      p = data->len;
-      SSL_DECODE_ENUM(ssl, "supported group", 2, supported_groups_decoder,
-                      SSL_PRINT_ALL, data, &g);
-      LF;
-      if(!ja3_ec_str)
-        ja3_ec_str = calloc(7, 1);
-      else
-        ja3_ec_str = realloc(ja3_ec_str, strlen(ja3_ec_str) + 7);
-      snprintf(ja3_ec_str + strlen(ja3_ec_str), 7, "%u-", g);
-      l -= (p - data->len);
-    }
-    if(ja3_ec_str && ja3_ec_str[strlen(ja3_ec_str) - 1] == '-')
-      ja3_ec_str[strlen(ja3_ec_str) - 1] = '\0';
-  } else {
-    if(l > data->len) {
-      fprintf(stderr,
-              "Error: short supported_groups extension: expected %u got %u\n",
-              l, data->len);
-      ERETURN(R_EOD);
-    }
-    data->len -= l;
-    data->data += l;
-  }
-  ssl->cur_ja3_ec_str = ja3_ec_str;
-  return 0;
+  return decode_parameter_vector(ssl, data, "supported_groups",
+                                 supported_groups_decoder, 2,
+                                 dir == DIR_I2R ? &ssl->cur_ja3_ec_str : NULL);
 }
 
-decoder ec_point_formats_decoder[] = {{
-                                          0,
-                                          "uncompressed",
-                                          0,
-                                      },
-                                      {
-                                          1,
-                                          "ansiX962_compressed_prime",
-                                          0,
-                                      },
-                                      {
-                                          2,
-                                          "ansiX962_compressed_char2",
-                                          0,
-                                      }};
-// Extension #11 ec_point_formats
+static decoder ec_point_formats_decoder[] = {
+    {0, "uncompressed", 0},
+    {1, "ansiX962_compressed_prime", 0},
+    {2, "ansiX962_compressed_char2", 0},
+    {-1}};
+
 static int decode_extension_ec_point_formats(ssl_obj *ssl,
                                              int dir,
                                              segment *seg,
                                              Data *data) {
-  int r, p;
-  UINT4 l, f;
-  char *ja3_ecp_str = NULL;
-  SSL_DECODE_UINT16(ssl, "extension length", 0, data, &l);
-
-  if(dir == DIR_I2R) {
-    SSL_DECODE_UINT8(ssl, "ec_point_formats list length", 0, data, &l);
-    LF;
-    while(l) {
-      p = data->len;
-      SSL_DECODE_ENUM(ssl, "ec point format", 1, ec_point_formats_decoder,
-                      SSL_PRINT_ALL, data, &f);
-      LF;
-      if(!ja3_ecp_str)
-        ja3_ecp_str = calloc(5, 1);
-      else
-        ja3_ecp_str = realloc(ja3_ecp_str, strlen(ja3_ecp_str) + 5);
-      snprintf(ja3_ecp_str + strlen(ja3_ecp_str), 5, "%u-", f);
-      l -= (p - data->len);
-    }
-    if(ja3_ecp_str && ja3_ecp_str[strlen(ja3_ecp_str) - 1] == '-')
-      ja3_ecp_str[strlen(ja3_ecp_str) - 1] = '\0';
-  } else {
-    if(l > data->len) {
-      fprintf(stderr,
-              "Error: short ec_point_formats extension: expected %u got %u\n",
-              l, data->len);
-      ERETURN(R_EOD);
-    }
-    data->len -= l;
-    data->data += l;
-  }
-
-  ssl->cur_ja3_ecp_str = ja3_ecp_str;
-  return 0;
+  return decode_parameter_vector(ssl, data, "ec_point_formats",
+                                 ec_point_formats_decoder, 1,
+                                 dir == DIR_I2R ? &ssl->cur_ja3_ecp_str : NULL);
 }
 
 static int decode_extension_supported_versions(ssl_obj *ssl,
@@ -1831,57 +2010,113 @@ static int decode_extension_supported_versions(ssl_obj *ssl,
   return 0;
 }
 
-decoder tls13_certificate_types[] = {{0, "x509", 0},
-                                     {1, "openpgp", 0},
-                                     {2, "raw public key", 0},
-                                     {3, "1609 dot 2", 0}};
+static decoder tls13_certificate_types[] = {
+    {0, "X509", 0},
+    {1, "OpenPGP_RESERVED", 0},
+    {2, "Raw Public Key", 0},
+    {3, "1609Dot2", 0},
+    {4, "C509 Certificate", 0},
+    {-1}};
+
+static int decode_certificate_type(ssl_obj *ssl, int dir, Data *data,
+                                   const char *label, int *selected) {
+  int r;
+  Data extension;
+  UINT4 id;
+  struct json_object *list;
+
+  if(dir == DIR_I2R)
+    return decode_parameter_vector(ssl, data, label, tls13_certificate_types,
+                                   1, NULL);
+
+  SSL_DECODE_OPAQUE_ARRAY(ssl, NULL, -65535, 0, data, &extension);
+  if(extension.len != 1)
+    return R_BAD_DATA;
+  SSL_DECODE_UINT8(ssl, NULL, 0, &extension, &id);
+  *selected = id;
+  list = json_object_new_array();
+  json_object_object_add(ssl->cur_json_st, label, list);
+  LF;
+  add_tls_parameter(ssl, list, label, tls13_certificate_types, id);
+  return 0;
+}
+
 static int decode_extension_client_certificate_type(ssl_obj *ssl,
                                                     int dir,
                                                     segment *seg,
                                                     Data *data) {
-  int r;
-  UINT4 len, certificate_type;
-  SSL_DECODE_UINT16(ssl, "extensions length", 0, data, &len);
-  LF;
-  if(dir == DIR_I2R)
-    SSL_DECODE_UINT8(ssl, "client certificates length", 0, data,
-                     &len);  // client sends certificates<..>
-  while(len) {
-    SSL_DECODE_ENUM(ssl, "certificate type", 1, tls13_certificate_types,
-                    SSL_PRINT_ALL, data, &certificate_type);
-    len -= 1;
-    data += 1;
-    if(len)
-      printf("\n");
-  }
-  if(dir == DIR_R2I)
-    ssl->extensions->client_certificate_type =
-        certificate_type;  // Server sets the client_certificate_type
-  return 0;
+  return decode_certificate_type(ssl, dir, data, "client_certificate_type",
+                                 &ssl->extensions->client_certificate_type);
 }
 
 static int decode_extension_server_certificate_type(ssl_obj *ssl,
                                                     int dir,
                                                     segment *seg,
                                                     Data *data) {
+  return decode_certificate_type(ssl, dir, data, "server_certificate_type",
+                                 &ssl->extensions->server_certificate_type);
+}
+
+static decoder psk_mode_decoder[] = {
+    {0, "psk_ke", 0},
+    {1, "psk_dhe_ke", 0},
+    {-1}};
+
+static int decode_extension_psk_modes(ssl_obj *ssl, int dir, segment *seg,
+                                      Data *data) {
+  return decode_parameter_vector(ssl, data, "psk_key_exchange_modes",
+                                 psk_mode_decoder, 1, NULL);
+}
+
+static int decode_extension_signature_algorithms(ssl_obj *ssl, int dir,
+                                                 segment *seg, Data *data) {
+  return decode_parameter_vector(ssl, data, "signature_algorithms",
+                                 signature_scheme_decoder, 2, NULL);
+}
+
+static int decode_extension_signature_algorithms_cert(ssl_obj *ssl, int dir,
+                                                      segment *seg, Data *data) {
+  return decode_parameter_vector(ssl, data, "signature_algorithms_cert",
+                                 signature_scheme_decoder, 2, NULL);
+}
+
+static int decode_extension_key_share(ssl_obj *ssl, int dir, segment *seg,
+                                      Data *data) {
   int r;
-  UINT4 len, certificate_type;
-  SSL_DECODE_UINT16(ssl, "extensions length", 0, data, &len);
-  LF;
-  if(dir == DIR_I2R)
-    SSL_DECODE_UINT8(ssl, "server certificates length", 0, data,
-                     &len);  // client sends certificates<..>
-  while(len) {
-    SSL_DECODE_ENUM(ssl, "certificate type", 1, tls13_certificate_types,
-                    SSL_PRINT_ALL, data, &certificate_type);
-    len -= 1;
-    data += 1;
-    if(len)
-      printf("\n");
+  UINT4 group;
+  Data extension, shares;
+  struct json_object *list;
+
+  SSL_DECODE_OPAQUE_ARRAY(ssl, NULL, -65535, 0, data, &extension);
+  shares = extension;
+  if(dir == DIR_I2R) {
+    SSL_DECODE_OPAQUE_ARRAY(ssl, NULL, -65535, 0, &extension, &shares);
+    if(extension.len)
+      return R_BAD_DATA;
   }
-  if(dir == DIR_R2I)
-    ssl->extensions->server_certificate_type =
-        certificate_type;  // Server sets the server_certificate_type
+
+  list = json_object_new_array();
+  json_object_object_add(ssl->cur_json_st, "key_share_groups", list);
+  LF;
+
+  /* A server's two-byte key_share is the group requested by HelloRetryRequest. */
+  if(dir == DIR_R2I && shares.len == 2) {
+    SSL_DECODE_UINT16(ssl, NULL, 0, &shares, &group);
+    add_tls_parameter(ssl, list, "key_share group", supported_groups_decoder,
+                      group);
+    return 0;
+  }
+
+  while(shares.len) {
+    Data key_exchange;
+
+    SSL_DECODE_UINT16(ssl, NULL, 0, &shares, &group);
+    SSL_DECODE_OPAQUE_ARRAY(ssl, NULL, -65535, 0, &shares, &key_exchange);
+    if(!key_exchange.len || (dir == DIR_R2I && shares.len))
+      return R_BAD_DATA;
+    add_tls_parameter(ssl, list, "key_share group", supported_groups_decoder,
+                      group);
+  }
   return 0;
 }
 
@@ -1903,7 +2138,7 @@ decoder extension_decoder[] = {
     {10, "supported_groups", decode_extension_supported_groups},
     {11, "ec_point_formats", decode_extension_ec_point_formats},
     {12, "srp", decode_extension},
-    {13, "signature_algorithms", decode_extension},
+    {13, "signature_algorithms", decode_extension_signature_algorithms},
     {14, "use_srtp", decode_extension},
     {15, "heartbeat", decode_extension},
     {16, "application_layer_protocol_negotiation", decode_extension},
@@ -1913,7 +2148,7 @@ decoder extension_decoder[] = {
     {20, "server_certificate_type", decode_extension_server_certificate_type},
     {21, "padding", decode_extension},
     {22, "encrypt_then_mac", decode_extension_encrypt_then_mac},
-    {23, "extended_master_secret", decode_extension_extended_master_secret},
+    {23, "extended_main_secret", decode_extension_extended_master_secret},
     {24, "token_binding", decode_extension},
     {25, "cached_info", decode_extension},
     {26, "tls_lts", decode_extension},
@@ -1924,7 +2159,7 @@ decoder extension_decoder[] = {
     {31, "password_salt", decode_extension},
     {32, "ticket_pinning", decode_extension},
     {33, "tls_cert_with_extern_psk", decode_extension},
-    {34, "delegated_credentials", decode_extension},
+    {34, "delegated_credential", decode_extension},
     {35, "session_ticket", decode_extension},
     {36, "TLMSP", decode_extension},
     {37, "TLMSP_proxying", decode_extension},
@@ -1934,17 +2169,27 @@ decoder extension_decoder[] = {
     {42, "early_data", decode_extension},
     {43, "supported_versions", decode_extension_supported_versions},
     {44, "cookie", decode_extension},
-    {45, "psk_key_exchange_modes", decode_extension},
+    {45, "psk_key_exchange_modes", decode_extension_psk_modes},
     {47, "certificate_authorities", decode_extension},
     {48, "oid_filters", decode_extension},
     {49, "post_handshake_auth", decode_extension},
-    {50, "signature_algorithms_cert", decode_extension},
-    {51, "key_share", decode_extension},
+    {50, "signature_algorithms_cert", decode_extension_signature_algorithms_cert},
+    {51, "key_share", decode_extension_key_share},
     {52, "transparency_info", decode_extension},
-    {53, "connection_id", decode_extension},
+    {53, "connection_id (deprecated)", decode_extension},
+    {54, "connection_id", decode_extension},
     {55, "external_id_hash", decode_extension},
     {56, "external_session_id", decode_extension},
+    {57, "quic_transport_parameters", decode_extension},
+    {58, "ticket_request", decode_extension},
+    {59, "dnssec_chain", decode_extension},
+    {60, "sequence_number_encryption_algorithms", decode_extension},
+    {61, "rrc", decode_extension},
+    {62, "tls_flags", decode_extension},
+    {63, "dane_clientid", decode_extension},
     {13172, "next_protocol_negotiation", decode_extension},
+    {51764, "trust_anchors", decode_extension}, /* Temporary IANA assignment */
+    {64768, "ech_outer_extensions", decode_extension},
     {0xfe0d, "encrypted_client_hello", decode_extension},
     {0xff01, "renegotiation_info", decode_extension},
     {-1}};

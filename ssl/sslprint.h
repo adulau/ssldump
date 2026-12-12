@@ -73,8 +73,6 @@ int ssl_lookup_enum
     PROTO_LIST((ssl_obj * ssl, decoder *dtable, UINT4 val, char **ptr));
 int ssl_print_enum
     PROTO_LIST((ssl_obj * obj, char *name, decoder *decode, UINT4 value));
-int ssl_get_enum_str
-    PROTO_LIST((ssl_obj * obj, char *outstr, decoder *decode, UINT4 value));
 int print_data PROTO_LIST((ssl_obj * ssl, Data *d));
 int process_v2_hello PROTO_LIST((ssl_obj * ssl, segment *seg));
 int process_beginning_plaintext PROTO_LIST((ssl_obj * ssl,

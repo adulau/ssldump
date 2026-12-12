@@ -237,7 +237,7 @@ int ssl_expand_record(ssl_obj *ssl,
   UINT4 ct, vermaj, vermin, length;
   int version;
   char verstr[8];
-  char enumstr[20];
+  char *name = "Unknown";
   struct json_object *jobj;
   jobj = ssl->cur_json_st;
 
@@ -276,11 +276,8 @@ int ssl_expand_record(ssl_obj *ssl,
         printf("  unknown record type: %d\n", ct);
         ERETURN(r);
       }
-    if((r = ssl_get_enum_str(ssl, enumstr, ContentType_decoder, ct))) {
-      strncpy(enumstr, "Unknown", 20);
-    }
-
-    json_object_object_add(jobj, "msg_type", json_object_new_string(enumstr));
+    ssl_lookup_enum(ssl, ContentType_decoder, ct, &name);
+    json_object_object_add(jobj, "msg_type", json_object_new_string(name));
 
     if(!(SSL_print_flags & SSL_PRINT_JSON))
       LF;
@@ -295,6 +292,8 @@ int ssl_expand_record(ssl_obj *ssl,
     }
     if(ct == 23 && logger)
       logger->vtbl->data(ssl->logger_obj, d.data, d.len, direction);
+    if(!ssl_lookup_enum(ssl, ContentType_decoder, ct, &name))
+      json_object_object_add(jobj, "msg_type", json_object_new_string(name));
     if((r = ssl_decode_switch(ssl, ContentType_decoder, ct, direction, q,
                               &d))) {
       if(!(SSL_print_flags & SSL_PRINT_JSON))
@@ -426,17 +425,6 @@ int ssl_print_enum(ssl_obj *ssl, char *name, decoder *dtable, UINT4 value) {
     dtable++;
   }
   LF;
-  return R_NOT_FOUND;
-}
-
-int ssl_get_enum_str(ssl_obj *ssl, char *outstr, decoder *dtable, UINT4 value) {
-  while(dtable && dtable->type != -1) {
-    if(dtable->type == value) {
-      strncpy(outstr, dtable->name, 20);
-      return 0;
-    }
-    dtable++;
-  }
   return R_NOT_FOUND;
 }
 
