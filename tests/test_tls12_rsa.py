@@ -56,9 +56,20 @@ def main(binary, openssl):
     with tempfile.TemporaryDirectory() as directory:
         root = Path(directory)
         key, cert = root / "key.pem", root / "cert.pem"
+        config = root / "openssl.cnf"
+        config.write_text(
+            "[req]\n"
+            "prompt = no\n"
+            "distinguished_name = dn\n"
+            "x509_extensions = server_cert\n"
+            "[dn]\n"
+            "CN = localhost\n"
+            "[server_cert]\n"
+            "subjectAltName = DNS:localhost\n"
+        )
         subprocess.run(
             [openssl, "req", "-x509", "-newkey", "rsa:2048", "-nodes",
-             "-subj", "/CN=localhost", "-days", "1",
+             "-config", str(config), "-days", "1",
              "-keyout", str(key), "-out", str(cert)],
             check=True,
             capture_output=True,
@@ -66,6 +77,7 @@ def main(binary, openssl):
         )
 
         client_ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+        client_ctx.hostname_checks_common_name = False
         client_ctx.load_verify_locations(cafile=str(cert))
         server_ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         server_ctx.load_cert_chain(cert, key)
