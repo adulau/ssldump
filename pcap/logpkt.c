@@ -150,17 +150,6 @@ typedef struct __attribute__((packed)) {
  */
 #define CHKSUM_INIT(C) \
   { (C) = 0; }
-#define CHKSUM_ADD_RANGE(C, B, S)      \
-  {                                    \
-    uint16_t *p = (uint16_t *)(B);     \
-    size_t words = (S) >> 1;           \
-    while(words--) {                   \
-      (C) += *p++;                     \
-    }                                  \
-    if((S)&1) {                        \
-      (C) += htons(*((char *)p) << 8); \
-    }                                  \
-  }
 #define CHKSUM_ADD_UINT32(C, U) \
   { (C) += ((U) >> 16) + ((U)&0xFFFF); }
 #define CHKSUM_ADD_UINT16(C, U) \
@@ -171,6 +160,23 @@ typedef struct __attribute__((packed)) {
     (C) += ((C) >> 16);               \
     (C) = ~(C);                       \
   }
+
+static uint32_t chksum_add_range(uint32_t sum, const void *buf, size_t len) {
+  const uint8_t *bytes = buf;
+
+  /* Copy into an aligned word while preserving the byte order of the sum. */
+  while(len >= sizeof(uint16_t)) {
+    uint16_t word;
+
+    memcpy(&word, bytes, sizeof(word));
+    sum += word;
+    bytes += sizeof(word);
+    len -= sizeof(word);
+  }
+  if(len)
+    sum += htons((uint16_t)bytes[0] << 8);
+  return sum;
+}
 
 /* Socket address typecasting shorthand notations. */
 #define CSA(X) ((const struct sockaddr *)(X))
@@ -349,7 +355,7 @@ static size_t logpkt_pcap_build(uint8_t *pkt,
     ip4_hdr->dst_addr = CSIN(dst_addr)->sin_addr.s_addr;
     ip4_hdr->chksum = 0;
     CHKSUM_INIT(sum);
-    CHKSUM_ADD_RANGE(sum, ip4_hdr, sizeof(ip4_hdr_t));
+    sum = chksum_add_range(sum, ip4_hdr, sizeof(ip4_hdr_t));
     CHKSUM_FINALIZE(sum);
     ip4_hdr->chksum = sum;
     sz += sizeof(ip4_hdr_t);
@@ -379,8 +385,8 @@ static size_t logpkt_pcap_build(uint8_t *pkt,
     tcp_hdr->dst_port = CSIN6(dst_addr)->sin6_port;
     /* pseudo header */
     CHKSUM_INIT(sum);
-    CHKSUM_ADD_RANGE(sum, ip6_hdr->src_addr, sizeof(ip6_hdr->src_addr));
-    CHKSUM_ADD_RANGE(sum, ip6_hdr->dst_addr, sizeof(ip6_hdr->dst_addr));
+    sum = chksum_add_range(sum, ip6_hdr->src_addr, sizeof(ip6_hdr->src_addr));
+    sum = chksum_add_range(sum, ip6_hdr->dst_addr, sizeof(ip6_hdr->dst_addr));
     CHKSUM_ADD_UINT32(sum, ip6_hdr->len);
     CHKSUM_ADD_UINT16(sum, htons(IPPROTO_TCP));
   }
@@ -392,7 +398,7 @@ static size_t logpkt_pcap_build(uint8_t *pkt,
   tcp_hdr->chksum = 0;
   sz += sizeof(tcp_hdr_t);
   memcpy(((uint8_t *)tcp_hdr) + sizeof(tcp_hdr_t), payload, payloadlen);
-  CHKSUM_ADD_RANGE(sum, tcp_hdr, sizeof(tcp_hdr_t) + payloadlen);
+  sum = chksum_add_range(sum, tcp_hdr, sizeof(tcp_hdr_t) + payloadlen);
   CHKSUM_FINALIZE(sum);
   tcp_hdr->chksum = sum;
   return sz + payloadlen;

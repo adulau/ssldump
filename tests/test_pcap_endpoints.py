@@ -1,4 +1,4 @@
-"""Verify that -w preserves TCP endpoints in both directions."""
+"""Verify that -w writes TCP endpoints, payloads, and valid checksums."""
 
 import ipaddress
 from pathlib import Path
@@ -39,7 +39,16 @@ def write_connection(path, client, server, payloads=()):
             stream.write(frame)
 
 
-def read_endpoints(path):
+def checksum_valid(data):
+    if len(data) % 2:
+        data += b"\x00"
+    total = sum(word for (word,) in struct.iter_unpack("!H", data))
+    while total > 0xFFFF:
+        total = (total & 0xFFFF) + (total >> 16)
+    return total == 0xFFFF
+
+
+def read_packets(path):
     with path.open("rb") as stream:
         stream.read(24)  # Global PCAP header. ssldump writes in native byte order.
         while True:
@@ -49,12 +58,20 @@ def read_endpoints(path):
             size = struct.unpack("=IIII", record)[2]
             frame = stream.read(size)
             if frame[12:14] == b"\x86\xdd":
-                src, dst, sport, dport = struct.unpack_from("!16s16sHH", frame, 22)
+                ip, tcp = frame[14:54], frame[54:]
+                src, dst = struct.unpack_from("!16s16s", ip, 8)
+                pseudo = src + dst + struct.pack("!I3xB", len(tcp), 6)
             elif frame[12:14] == b"\x08\x00":
-                src, dst, sport, dport = struct.unpack_from("!4s4sHH", frame, 26)
+                ip, tcp = frame[14:34], frame[34:]
+                src, dst = struct.unpack_from("!4s4s", ip, 12)
+                pseudo = src + dst + struct.pack("!BBH", 0, 6, len(tcp))
+                assert checksum_valid(ip), "Invalid IPv4 header checksum"
             else:
                 raise AssertionError("Unexpected Ethernet frame in PCAP output")
-            yield (ipaddress.ip_address(src), sport), (ipaddress.ip_address(dst), dport)
+            assert checksum_valid(pseudo + tcp), "Invalid TCP checksum"
+            sport, dport = struct.unpack_from("!HH", tcp)
+            payload = tcp[(tcp[12] >> 4) * 4:]
+            yield (ipaddress.ip_address(src), sport), (ipaddress.ip_address(dst), dport), payload
 
 
 def check_connection(binary, src, dst):
@@ -63,16 +80,21 @@ def check_connection(binary, src, dst):
     with tempfile.TemporaryDirectory() as directory:
         capture = Path(directory) / "in.pcap"
         output = Path(directory) / "out.pcap"
-        write_connection(capture, client, server)
+        # Cover an odd-length payload ending in a high-bit byte and an even-length reply.
+        request, response = b"hello!\xff", b"reply\n"
+        write_connection(capture, client, server, [(True, request), (False, response)])
         subprocess.run(
             [binary, "-n", "-r", str(capture), "-w", str(output)],
             check=True,
             timeout=30,
         )
-        actual = set(read_endpoints(output))
+        packets = list(read_packets(output))
+        actual = {(src, dst) for src, dst, _ in packets}
         expected = {(client, server), (server, client)}
         if actual != expected:
             raise AssertionError(f"Expected {expected}, got {actual}")
+        payloads = [(src, dst, data) for src, dst, data in packets if data]
+        assert payloads == [(client, server, request), (server, client, response)], payloads
 
 
 if __name__ == "__main__":
