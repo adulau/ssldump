@@ -1,6 +1,1193 @@
 # Changelog
 
 
+## v2.0 (2026-12-12)
+
+### Changes
+
+* [doc] Contributors updated. [Alexandre Dulaunoy]
+
+* [log] release version 1.9. [Alexandre Dulaunoy]
+
+### Other
+
+* Merge pull request #221 from adulau/fix-pcap-checksum-alignment. [Alexandre Dulaunoy]
+
+  Fix packed pointer alignment in PCAP checksums
+
+* Read PCAP checksum words without alignment requirements. [Alexandre Dulaunoy]
+
+* Merge pull request #220 from adulau/align-fan1-with-fanything. [Alexandre Dulaunoy]
+
+  Align ssldump FAN/1 fingerprints with fanything
+
+* Align passive FAN/1 fingerprints with fanything. [Alexandre Dulaunoy]
+
+* Merge pull request #219 from adulau/fix-private-key-cli-secrets. [Alexandre Dulaunoy]
+
+  Keep private key inputs out of ssldump process arguments
+
+* Keep private key inputs out of ssldump process arguments. [Alexandre Dulaunoy]
+
+* Merge pull request #218 from adulau/update-iana-tls-parameters. [Alexandre Dulaunoy]
+
+  Update TLS parameter names from the IANA registries
+
+* Check the formatted TLS fingerprint length before advancing. [Alexandre Dulaunoy]
+
+* Use an RFC 9149 ticket request in the TLS test. [Alexandre Dulaunoy]
+
+* Update TLS parameter names from the IANA registries. [Alexandre Dulaunoy]
+
+* Merge pull request #217 from adulau/fix-ascii-hex-dump. [Alexandre Dulaunoy]
+
+  Honor hexadecimal display options for ASCII payloads
+
+* Honor hex output options for ASCII application data. [Alexandre Dulaunoy]
+
+  Force the application data dump when -x or -X is selected.
+  Use the combined hex and character format for -dx and the
+  documented hex-only format for -dX.
+
+  Cover plaintext and decrypted TLS payloads, and check that
+  the presentation options preserve JSON application data.
+
+* Merge pull request #216 from adulau/fix-tcp-sequence-portability. [Alexandre Dulaunoy]
+
+  Fix the CentOS 7 build by enabling BSD TCP declarations
+
+* Expose BSD TCP declarations on older glibc. [Alexandre Dulaunoy]
+
+  Define _BSD_SOURCE alongside _DEFAULT_SOURCE so glibc 2.17
+  provides tcp_seq and the BSD struct tcphdr members used by
+  ssldump. Keep _DEFAULT_SOURCE for newer glibc.
+
+* Merge pull request #215 from adulau/fix-tls12-handshake-decoding. [Alexandre Dulaunoy]
+
+  Fix TLS 1.2 ECDHE and client authentication decoding
+
+* Decode TLS 1.2 ECDHE and client authentication handshakes. [Alexandre Dulaunoy]
+
+  Distinguish elliptic-curve key exchange from finite-field DH.
+  Consume the TLS 1.2 signature scheme before the signature and
+  the CertificateRequest signature list before the CA names.
+
+  Test a local TLS 1.2 ECDHE handshake with client authentication
+  and verify decryption using its key log.
+
+* Merge pull request #214 from adulau/static-release-builds. [Alexandre Dulaunoy]
+
+  Publish static Linux builds with GitHub releases
+
+* Build and attach static Linux release binaries. [Alexandre Dulaunoy]
+
+  Build and test musl executables on native x86-64 and ARM64
+  runners. Verify static linkage, package the binary and notices,
+  and attach both archives and their SHA-256 checksums when a
+  GitHub release is published.
+
+  Drop an unused fts.h include so the source builds with musl.
+
+* Merge pull request #213 from adulau/fix-capture-memory-retention. [Alexandre Dulaunoy]
+
+  Fix capture filter and TLS decryption memory leaks
+
+* Release capture filters and TLS decryption allocations. [Alexandre Dulaunoy]
+
+  Free the compiled filter after installing it, and release TLS
+  traffic secrets, cached session values, and digest contexts with
+  their respective owners. Use caller-owned buffers for HKDF output,
+  free the HKDF context on all paths, and replace record decoders and
+  keys without leaking the previous ones.
+
+  Exercise decryption across TLS 1.3 key updates and run the existing
+  sanitizer job with leak detection enabled.
+
+* Merge pull request #212 from adulau/openssl-4-support. [Alexandre Dulaunoy]
+
+  Support OpenSSL 4.0 certificate parsing
+
+* Support OpenSSL 4.0 certificate parsing. [Alexandre Dulaunoy]
+
+  Read X.509 serial numbers through public ASN.1 accessors and
+  match the const extension APIs in OpenSSL 4. Preserve builds
+  with older OpenSSL versions and the existing serial output.
+
+  Check both the JSON serial and its FAN/1 feature length using
+  the existing X.509 capture.
+
+* Merge pull request #211 from adulau/openssl-3-support. [Alexandre Dulaunoy]
+
+  Support OpenSSL 3.0 while retaining OpenSSL 1.1.1 compatibility
+
+* Give the RSA regression certificate a localhost SAN. [Alexandre Dulaunoy]
+
+* Support OpenSSL 3.0 without deprecated crypto APIs. [Alexandre Dulaunoy]
+
+  Build on PR #97 by using EVP for RSA private-key decryption, HMAC,
+  and SSLv3 digests. Keep the same code compatible with OpenSSL 1.1.1,
+  check crypto errors, and preserve output bounds and key ownership.
+
+  Exercise private-key decryption and CBC authentication across two
+  TLS 1.2 connections in a single capture.
+
+* Merge pull request #210 from adulau/feature/rfc8998-tls13. [Alexandre Dulaunoy]
+
+  Support RFC 8998 ShangMi cipher suites for TLS 1.3
+
+* Support RFC 8998 SM4-GCM and SM4-CCM with SM3 in TLS 1.3. [Alexandre Dulaunoy]
+
+* Merge pull request #209 from adulau/fix/tls12-ticket-keylog. [Alexandre Dulaunoy]
+
+  Fix TLS 1.2 ticket resumption with empty session IDs and a key log
+
+* Use the key log for abbreviated TLS 1.2 handshakes without a session ID. [Alexandre Dulaunoy]
+
+* Merge pull request #158 from wllm-rbnt/supported_groups_decoder. [Alexandre Dulaunoy]
+
+  Add proper termination to supported_groups_decoder array
+
+* Add proper termination to supported_groups_decoder array~ [William Robinet]
+
+* Merge pull request #208 from adulau/fix/pcap-ipv6-endpoints. [Alexandre Dulaunoy]
+
+  Preserve full IPv6 addresses in -w PCAP output
+
+* Preserve IPv6 endpoints in -w output and test both IP families. [Alexandre Dulaunoy]
+
+* Assign PCAP timestamps using their 32-bit values. [Alexandre Dulaunoy]
+
+* Merge pull request #207 from adulau/fix/ci-gcc-12-runner. [Alexandre Dulaunoy]
+
+  Run the GCC 12 CI job on Ubuntu 24.04
+
+* Refresh Linux package indexes before installing CI dependencies. [Alexandre Dulaunoy]
+
+* Run the GCC 12 CI job on Ubuntu 24.04. [Alexandre Dulaunoy]
+
+* Merge pull request #206 from chrislongros/readme-freebsd. [Alexandre Dulaunoy]
+
+* README: add FreeBSD to where ssldump is available. [Christos Longros]
+
+* Merge pull request #198 from adulau/fix/fan1-x509-fingerprint-overflow. [Alexandre Dulaunoy]
+
+  Fix heap buffer overflow in FAN/1 X.509 fingerprint generation
+
+* Select Homebrew OpenSSL 3 explicitly in macOS CI. [Alexandre Dulaunoy]
+
+* Fix heap overflow in FAN/1 X.509 fingerprint formatting. [Alexandre Dulaunoy]
+
+* Merge pull request #197 from adulau/dependabot/github_actions/github/codeql-action-4.38.3. [Alexandre Dulaunoy]
+
+  build(deps): bump github/codeql-action from 4.38.2 to 4.38.3
+
+* Build(deps): bump github/codeql-action from 4.38.2 to 4.38.3. [dependabot[bot]]
+
+  Bumps [github/codeql-action](https://github.com/github/codeql-action) from 4.38.2 to 4.38.3.
+  - [Release notes](https://github.com/github/codeql-action/releases)
+  - [Changelog](https://github.com/github/codeql-action/blob/main/CHANGELOG.md)
+  - [Commits](https://github.com/github/codeql-action/compare/v4.38.2...v4.38.3)
+
+  ---
+  updated-dependencies:
+  - dependency-name: github/codeql-action
+    dependency-version: 4.38.3
+    dependency-type: direct:production
+    update-type: version-update:semver-patch
+  ...
+
+* Merge pull request #196 from adulau/dependabot/github_actions/actions/upload-artifact-7.0.2. [Alexandre Dulaunoy]
+
+  build(deps): bump actions/upload-artifact from 7.0.1 to 7.0.2
+
+* Build(deps): bump actions/upload-artifact from 7.0.1 to 7.0.2. [dependabot[bot]]
+
+  Bumps [actions/upload-artifact](https://github.com/actions/upload-artifact) from 7.0.1 to 7.0.2.
+  - [Release notes](https://github.com/actions/upload-artifact/releases)
+  - [Commits](https://github.com/actions/upload-artifact/compare/043fb46d1a93c77aae656e7c1c64a875d1fc6a0a...cf430e030ddbb5b0abf93d22962f4752f3646cd9)
+
+  ---
+  updated-dependencies:
+  - dependency-name: actions/upload-artifact
+    dependency-version: 7.0.2
+    dependency-type: direct:production
+    update-type: version-update:semver-patch
+  ...
+
+* Merge pull request #195 from adulau/dependabot/github_actions/github/codeql-action-4.38.2. [Alexandre Dulaunoy]
+
+  build(deps): bump github/codeql-action from 4.38.1 to 4.38.2
+
+* Build(deps): bump github/codeql-action from 4.38.1 to 4.38.2. [dependabot[bot]]
+
+  Bumps [github/codeql-action](https://github.com/github/codeql-action) from 4.38.1 to 4.38.2.
+  - [Release notes](https://github.com/github/codeql-action/releases)
+  - [Changelog](https://github.com/github/codeql-action/blob/main/CHANGELOG.md)
+  - [Commits](https://github.com/github/codeql-action/compare/v4.38.1...v4.38.2)
+
+  ---
+  updated-dependencies:
+  - dependency-name: github/codeql-action
+    dependency-version: 4.38.2
+    dependency-type: direct:production
+    update-type: version-update:semver-patch
+  ...
+
+* Merge pull request #194 from adulau/dependabot/github_actions/github/codeql-action-4.38.1. [Alexandre Dulaunoy]
+
+  build(deps): bump github/codeql-action from 4.37.9 to 4.38.1
+
+* Build(deps): bump github/codeql-action from 4.37.9 to 4.38.1. [dependabot[bot]]
+
+  Bumps [github/codeql-action](https://github.com/github/codeql-action) from 4.37.9 to 4.38.1.
+  - [Release notes](https://github.com/github/codeql-action/releases)
+  - [Changelog](https://github.com/github/codeql-action/blob/main/CHANGELOG.md)
+  - [Commits](https://github.com/github/codeql-action/compare/v4.37.9...v4.38.1)
+
+  ---
+  updated-dependencies:
+  - dependency-name: github/codeql-action
+    dependency-version: 4.38.1
+    dependency-type: direct:production
+    update-type: version-update:semver-minor
+  ...
+
+* Merge pull request #192 from adulau/dependabot/github_actions/github/codeql-action-4.37.9. [Alexandre Dulaunoy]
+
+  build(deps): bump github/codeql-action from 4.37.8 to 4.37.9
+
+* Build(deps): bump github/codeql-action from 4.37.8 to 4.37.9. [dependabot[bot]]
+
+  Bumps [github/codeql-action](https://github.com/github/codeql-action) from 4.37.8 to 4.37.9.
+  - [Release notes](https://github.com/github/codeql-action/releases)
+  - [Changelog](https://github.com/github/codeql-action/blob/main/CHANGELOG.md)
+  - [Commits](https://github.com/github/codeql-action/compare/v4.37.8...v4.37.9)
+
+  ---
+  updated-dependencies:
+  - dependency-name: github/codeql-action
+    dependency-version: 4.37.9
+    dependency-type: direct:production
+    update-type: version-update:semver-patch
+  ...
+
+* Merge pull request #191 from adulau/dependabot/github_actions/github/codeql-action-4.37.8. [Alexandre Dulaunoy]
+
+  build(deps): bump github/codeql-action from 4.37.7 to 4.37.8
+
+* Build(deps): bump github/codeql-action from 4.37.7 to 4.37.8. [dependabot[bot]]
+
+  Bumps [github/codeql-action](https://github.com/github/codeql-action) from 4.37.7 to 4.37.8.
+  - [Release notes](https://github.com/github/codeql-action/releases)
+  - [Changelog](https://github.com/github/codeql-action/blob/main/CHANGELOG.md)
+  - [Commits](https://github.com/github/codeql-action/compare/v4.37.7...v4.37.8)
+
+  ---
+  updated-dependencies:
+  - dependency-name: github/codeql-action
+    dependency-version: 4.37.8
+    dependency-type: direct:production
+    update-type: version-update:semver-patch
+  ...
+
+* Merge pull request #190 from adulau/dependabot/github_actions/github/codeql-action/upload-sarif-486fec2a3ea2626afcd8c7e9208b4f515078dd7e. [Alexandre Dulaunoy]
+
+  build(deps): bump github/codeql-action/upload-sarif from d97b3428e8eebbb1810cf454d6397886d136b4ba to 486fec2a3ea2626afcd8c7e9208b4f515078dd7e
+
+* Build(deps): bump github/codeql-action/upload-sarif. [dependabot[bot]]
+
+  Bumps [github/codeql-action/upload-sarif](https://github.com/github/codeql-action) from d97b3428e8eebbb1810cf454d6397886d136b4ba to 486fec2a3ea2626afcd8c7e9208b4f515078dd7e.
+  - [Release notes](https://github.com/github/codeql-action/releases)
+  - [Changelog](https://github.com/github/codeql-action/blob/main/CHANGELOG.md)
+  - [Commits](https://github.com/github/codeql-action/compare/d97b3428e8eebbb1810cf454d6397886d136b4ba...486fec2a3ea2626afcd8c7e9208b4f515078dd7e)
+
+  ---
+  updated-dependencies:
+  - dependency-name: github/codeql-action/upload-sarif
+    dependency-version: 486fec2a3ea2626afcd8c7e9208b4f515078dd7e
+    dependency-type: direct:production
+  ...
+
+* Merge pull request #189 from adulau/dependabot/github_actions/github/codeql-action-4.37.7. [Alexandre Dulaunoy]
+
+  build(deps): bump github/codeql-action from 4.37.4 to 4.37.7
+
+* Build(deps): bump github/codeql-action from 4.37.4 to 4.37.7. [dependabot[bot]]
+
+  Bumps [github/codeql-action](https://github.com/github/codeql-action) from 4.37.4 to 4.37.7.
+  - [Release notes](https://github.com/github/codeql-action/releases)
+  - [Changelog](https://github.com/github/codeql-action/blob/main/CHANGELOG.md)
+  - [Commits](https://github.com/github/codeql-action/compare/v4.37.4...v4.37.7)
+
+  ---
+  updated-dependencies:
+  - dependency-name: github/codeql-action
+    dependency-version: 4.37.7
+    dependency-type: direct:production
+    update-type: version-update:semver-patch
+  ...
+
+* Merge pull request #188 from adulau/dependabot/github_actions/github/codeql-action/upload-sarif-d97b3428e8eebbb1810cf454d6397886d136b4ba. [Alexandre Dulaunoy]
+
+  build(deps): bump github/codeql-action/upload-sarif from 3434fbbc53af0fe47685ef3897703b39ef77b5cb to d97b3428e8eebbb1810cf454d6397886d136b4ba
+
+* Build(deps): bump github/codeql-action/upload-sarif. [dependabot[bot]]
+
+  Bumps [github/codeql-action/upload-sarif](https://github.com/github/codeql-action) from 3434fbbc53af0fe47685ef3897703b39ef77b5cb to d97b3428e8eebbb1810cf454d6397886d136b4ba.
+  - [Release notes](https://github.com/github/codeql-action/releases)
+  - [Changelog](https://github.com/github/codeql-action/blob/main/CHANGELOG.md)
+  - [Commits](https://github.com/github/codeql-action/compare/3434fbbc53af0fe47685ef3897703b39ef77b5cb...d97b3428e8eebbb1810cf454d6397886d136b4ba)
+
+  ---
+  updated-dependencies:
+  - dependency-name: github/codeql-action/upload-sarif
+    dependency-version: d97b3428e8eebbb1810cf454d6397886d136b4ba
+    dependency-type: direct:production
+  ...
+
+* Merge pull request #184 from adulau/dependabot/github_actions/github/codeql-action-4.37.4. [Alexandre Dulaunoy]
+
+  build(deps): bump github/codeql-action from 4.37.3 to 4.37.4
+
+* Build(deps): bump github/codeql-action from 4.37.3 to 4.37.4. [dependabot[bot]]
+
+  Bumps [github/codeql-action](https://github.com/github/codeql-action) from 4.37.3 to 4.37.4.
+  - [Release notes](https://github.com/github/codeql-action/releases)
+  - [Changelog](https://github.com/github/codeql-action/blob/main/CHANGELOG.md)
+  - [Commits](https://github.com/github/codeql-action/compare/v4.37.3...v4.37.4)
+
+  ---
+  updated-dependencies:
+  - dependency-name: github/codeql-action
+    dependency-version: 4.37.4
+    dependency-type: direct:production
+    update-type: version-update:semver-patch
+  ...
+
+* Merge pull request #183 from adulau/dependabot/github_actions/github/codeql-action/upload-sarif-3434fbbc53af0fe47685ef3897703b39ef77b5cb. [Alexandre Dulaunoy]
+
+  build(deps): bump github/codeql-action/upload-sarif from 8096e4f9571939c23cbd19018c44c665f90096af to 3434fbbc53af0fe47685ef3897703b39ef77b5cb
+
+* Build(deps): bump github/codeql-action/upload-sarif. [dependabot[bot]]
+
+  Bumps [github/codeql-action/upload-sarif](https://github.com/github/codeql-action) from 8096e4f9571939c23cbd19018c44c665f90096af to 3434fbbc53af0fe47685ef3897703b39ef77b5cb.
+  - [Release notes](https://github.com/github/codeql-action/releases)
+  - [Changelog](https://github.com/github/codeql-action/blob/main/CHANGELOG.md)
+  - [Commits](https://github.com/github/codeql-action/compare/8096e4f9571939c23cbd19018c44c665f90096af...3434fbbc53af0fe47685ef3897703b39ef77b5cb)
+
+  ---
+  updated-dependencies:
+  - dependency-name: github/codeql-action/upload-sarif
+    dependency-version: 3434fbbc53af0fe47685ef3897703b39ef77b5cb
+    dependency-type: direct:production
+  ...
+
+* Merge pull request #182 from adulau/dependabot/github_actions/actions/checkout-7.0.1. [Alexandre Dulaunoy]
+
+  build(deps): bump actions/checkout from 7.0.0 to 7.0.1
+
+* Build(deps): bump actions/checkout from 7.0.0 to 7.0.1. [dependabot[bot]]
+
+  Bumps [actions/checkout](https://github.com/actions/checkout) from 7.0.0 to 7.0.1.
+  - [Release notes](https://github.com/actions/checkout/releases)
+  - [Commits](https://github.com/actions/checkout/compare/v7...v7.0.1)
+
+  ---
+  updated-dependencies:
+  - dependency-name: actions/checkout
+    dependency-version: 7.0.1
+    dependency-type: direct:production
+    update-type: version-update:semver-patch
+  ...
+
+* Merge pull request #181 from adulau/dependabot/github_actions/github/codeql-action-4.37.3. [Alexandre Dulaunoy]
+
+  build(deps): bump github/codeql-action from 4.37.0 to 4.37.3
+
+* Build(deps): bump github/codeql-action from 4.37.0 to 4.37.3. [dependabot[bot]]
+
+  Bumps [github/codeql-action](https://github.com/github/codeql-action) from 4.37.0 to 4.37.3.
+  - [Release notes](https://github.com/github/codeql-action/releases)
+  - [Changelog](https://github.com/github/codeql-action/blob/main/CHANGELOG.md)
+  - [Commits](https://github.com/github/codeql-action/compare/v4.37.0...v4.37.3)
+
+  ---
+  updated-dependencies:
+  - dependency-name: github/codeql-action
+    dependency-version: 4.37.3
+    dependency-type: direct:production
+    update-type: version-update:semver-patch
+  ...
+
+* Merge pull request #180 from adulau/dependabot/github_actions/ossf/scorecard-action-2.4.4. [Alexandre Dulaunoy]
+
+  build(deps): bump ossf/scorecard-action from 2.4.3 to 2.4.4
+
+* Build(deps): bump ossf/scorecard-action from 2.4.3 to 2.4.4. [dependabot[bot]]
+
+  Bumps [ossf/scorecard-action](https://github.com/ossf/scorecard-action) from 2.4.3 to 2.4.4.
+  - [Release notes](https://github.com/ossf/scorecard-action/releases)
+  - [Changelog](https://github.com/ossf/scorecard-action/blob/main/RELEASE.md)
+  - [Commits](https://github.com/ossf/scorecard-action/compare/4eaacf0543bb3f2c246792bd56e8cdeffafb205a...2d1146689b8cda280b9bc96326124645441f03bc)
+
+  ---
+  updated-dependencies:
+  - dependency-name: ossf/scorecard-action
+    dependency-version: 2.4.4
+    dependency-type: direct:production
+    update-type: version-update:semver-patch
+  ...
+
+* Merge pull request #176 from adulau/dependabot/github_actions/github/codeql-action/upload-sarif-8096e4f9571939c23cbd19018c44c665f90096af. [Alexandre Dulaunoy]
+
+  Bump github/codeql-action/upload-sarif from 9cea5827c668a1fe7165dbce6e80c3f9cf3f83ac to 8096e4f9571939c23cbd19018c44c665f90096af
+
+* Bump github/codeql-action/upload-sarif. [dependabot[bot]]
+
+  Bumps [github/codeql-action/upload-sarif](https://github.com/github/codeql-action) from 9cea5827c668a1fe7165dbce6e80c3f9cf3f83ac to 8096e4f9571939c23cbd19018c44c665f90096af.
+  - [Release notes](https://github.com/github/codeql-action/releases)
+  - [Changelog](https://github.com/github/codeql-action/blob/main/CHANGELOG.md)
+  - [Commits](https://github.com/github/codeql-action/compare/9cea5827c668a1fe7165dbce6e80c3f9cf3f83ac...8096e4f9571939c23cbd19018c44c665f90096af)
+
+  ---
+  updated-dependencies:
+  - dependency-name: github/codeql-action/upload-sarif
+    dependency-version: 8096e4f9571939c23cbd19018c44c665f90096af
+    dependency-type: direct:production
+  ...
+
+* Merge pull request #175 from adulau/dependabot/github_actions/github/codeql-action-4.37.0. [Alexandre Dulaunoy]
+
+  Bump github/codeql-action from 4.36.2 to 4.37.0
+
+* Bump github/codeql-action from 4.36.2 to 4.37.0. [dependabot[bot]]
+
+  Bumps [github/codeql-action](https://github.com/github/codeql-action) from 4.36.2 to 4.37.0.
+  - [Release notes](https://github.com/github/codeql-action/releases)
+  - [Changelog](https://github.com/github/codeql-action/blob/main/CHANGELOG.md)
+  - [Commits](https://github.com/github/codeql-action/compare/v4.36.2...v4.37.0)
+
+  ---
+  updated-dependencies:
+  - dependency-name: github/codeql-action
+    dependency-version: 4.37.0
+    dependency-type: direct:production
+    update-type: version-update:semver-minor
+  ...
+
+* Merge pull request #172 from adulau/dependabot/github_actions/github/codeql-action/upload-sarif-9cea5827c668a1fe7165dbce6e80c3f9cf3f83ac. [Alexandre Dulaunoy]
+
+  Bump github/codeql-action/upload-sarif from eda5730a8bfb740e03a28087a958444c646e5842 to 9cea5827c668a1fe7165dbce6e80c3f9cf3f83ac
+
+* Bump github/codeql-action/upload-sarif. [dependabot[bot]]
+
+  Bumps [github/codeql-action/upload-sarif](https://github.com/github/codeql-action) from eda5730a8bfb740e03a28087a958444c646e5842 to 9cea5827c668a1fe7165dbce6e80c3f9cf3f83ac.
+  - [Release notes](https://github.com/github/codeql-action/releases)
+  - [Changelog](https://github.com/github/codeql-action/blob/main/CHANGELOG.md)
+  - [Commits](https://github.com/github/codeql-action/compare/eda5730a8bfb740e03a28087a958444c646e5842...9cea5827c668a1fe7165dbce6e80c3f9cf3f83ac)
+
+  ---
+  updated-dependencies:
+  - dependency-name: github/codeql-action/upload-sarif
+    dependency-version: 9cea5827c668a1fe7165dbce6e80c3f9cf3f83ac
+    dependency-type: direct:production
+  ...
+
+* Merge pull request #170 from adulau/dependabot/github_actions/actions/checkout-7.0.0. [Alexandre Dulaunoy]
+
+  Bump actions/checkout from 6.0.3 to 7.0.0
+
+* Bump actions/checkout from 6.0.3 to 7.0.0. [dependabot[bot]]
+
+  Bumps [actions/checkout](https://github.com/actions/checkout) from 6.0.3 to 7.0.0.
+  - [Release notes](https://github.com/actions/checkout/releases)
+  - [Commits](https://github.com/actions/checkout/compare/v6.0.3...v7)
+
+  ---
+  updated-dependencies:
+  - dependency-name: actions/checkout
+    dependency-version: 7.0.0
+    dependency-type: direct:production
+    update-type: version-update:semver-major
+  ...
+
+* Merge pull request #171 from adulau/codex/update-readme-with-new-ssldump-feature. [Alexandre Dulaunoy]
+
+  docs: document FAN/1 (fanything) fingerprints in README
+
+* Docs: document FAN/1 fingerprints. [Alexandre Dulaunoy]
+
+* Merge pull request #169 from adulau/codex/add-fanything-algorithm-to-ssldump. [Alexandre Dulaunoy]
+
+  Add FAN/1 passive fingerprints for TLS ClientHello/ServerHello and X.509
+
+* Add FAN/1 TLS and X.509 fingerprints. [Alexandre Dulaunoy]
+
+* Merge pull request #167 from adulau/dependabot/github_actions/actions/checkout-6.0.3. [Alexandre Dulaunoy]
+
+  Bump actions/checkout from 6.0.2 to 6.0.3
+
+* Bump actions/checkout from 6.0.2 to 6.0.3. [dependabot[bot]]
+
+  Bumps [actions/checkout](https://github.com/actions/checkout) from 6.0.2 to 6.0.3.
+  - [Release notes](https://github.com/actions/checkout/releases)
+  - [Commits](https://github.com/actions/checkout/compare/v6.0.2...v6.0.3)
+
+  ---
+  updated-dependencies:
+  - dependency-name: actions/checkout
+    dependency-version: 6.0.3
+    dependency-type: direct:production
+    update-type: version-update:semver-patch
+  ...
+
+* Merge pull request #166 from adulau/dependabot/github_actions/github/codeql-action-4.36.2. [Alexandre Dulaunoy]
+
+  Bump github/codeql-action from 4.35.5 to 4.36.2
+
+* Bump github/codeql-action from 4.35.5 to 4.36.2. [dependabot[bot]]
+
+  Bumps [github/codeql-action](https://github.com/github/codeql-action) from 4.35.5 to 4.36.2.
+  - [Release notes](https://github.com/github/codeql-action/releases)
+  - [Commits](https://github.com/github/codeql-action/compare/v4.35.5...v4.36.2)
+
+  ---
+  updated-dependencies:
+  - dependency-name: github/codeql-action
+    dependency-version: 4.36.2
+    dependency-type: direct:production
+    update-type: version-update:semver-minor
+  ...
+
+* Merge pull request #164 from adulau/dependabot/github_actions/github/codeql-action-4.35.5. [Alexandre Dulaunoy]
+
+  Bump github/codeql-action from 4.35.4 to 4.35.5
+
+* Bump github/codeql-action from 4.35.4 to 4.35.5. [dependabot[bot]]
+
+  Bumps [github/codeql-action](https://github.com/github/codeql-action) from 4.35.4 to 4.35.5.
+  - [Release notes](https://github.com/github/codeql-action/releases)
+  - [Commits](https://github.com/github/codeql-action/compare/v4.35.4...v4.35.5)
+
+  ---
+  updated-dependencies:
+  - dependency-name: github/codeql-action
+    dependency-version: 4.35.5
+    dependency-type: direct:production
+    update-type: version-update:semver-patch
+  ...
+
+* Merge pull request #162 from adulau/dependabot/github_actions/github/codeql-action-4.35.4. [Alexandre Dulaunoy]
+
+  Bump github/codeql-action from 4.35.3 to 4.35.4
+
+* Bump github/codeql-action from 4.35.3 to 4.35.4. [dependabot[bot]]
+
+  Bumps [github/codeql-action](https://github.com/github/codeql-action) from 4.35.3 to 4.35.4.
+  - [Release notes](https://github.com/github/codeql-action/releases)
+  - [Commits](https://github.com/github/codeql-action/compare/v4.35.3...v4.35.4)
+
+  ---
+  updated-dependencies:
+  - dependency-name: github/codeql-action
+    dependency-version: 4.35.4
+    dependency-type: direct:production
+    update-type: version-update:semver-patch
+  ...
+
+* Merge pull request #161 from adulau/dependabot/github_actions/github/codeql-action-4.35.3. [Alexandre Dulaunoy]
+
+  Bump github/codeql-action from 4.35.2 to 4.35.3
+
+* Bump github/codeql-action from 4.35.2 to 4.35.3. [dependabot[bot]]
+
+  Bumps [github/codeql-action](https://github.com/github/codeql-action) from 4.35.2 to 4.35.3.
+  - [Release notes](https://github.com/github/codeql-action/releases)
+  - [Commits](https://github.com/github/codeql-action/compare/v4.35.2...v4.35.3)
+
+  ---
+  updated-dependencies:
+  - dependency-name: github/codeql-action
+    dependency-version: 4.35.3
+    dependency-type: direct:production
+    update-type: version-update:semver-patch
+  ...
+
+* Merge pull request #160 from adulau/dependabot/github_actions/github/codeql-action-4.35.2. [Alexandre Dulaunoy]
+
+  Bump github/codeql-action from 4.35.1 to 4.35.2
+
+* Bump github/codeql-action from 4.35.1 to 4.35.2. [dependabot[bot]]
+
+  Bumps [github/codeql-action](https://github.com/github/codeql-action) from 4.35.1 to 4.35.2.
+  - [Release notes](https://github.com/github/codeql-action/releases)
+  - [Commits](https://github.com/github/codeql-action/compare/v4.35.1...v4.35.2)
+
+  ---
+  updated-dependencies:
+  - dependency-name: github/codeql-action
+    dependency-version: 4.35.2
+    dependency-type: direct:production
+    update-type: version-update:semver-patch
+  ...
+
+* Merge pull request #156 from adulau/codex/review-ssldump-code-for-bugs-and-security. [Alexandre Dulaunoy]
+
+  Harden TLS parsing bounds checks and secure OpenSSL password callback
+
+* Harden TLS parsing bounds checks and password callback. [Alexandre Dulaunoy]
+
+* Merge pull request #155 from adulau/dependabot/github_actions/actions/upload-artifact-7.0.1. [Alexandre Dulaunoy]
+
+  Bump actions/upload-artifact from 7.0.0 to 7.0.1
+
+* Bump actions/upload-artifact from 7.0.0 to 7.0.1. [dependabot[bot]]
+
+  Bumps [actions/upload-artifact](https://github.com/actions/upload-artifact) from 7.0.0 to 7.0.1.
+  - [Release notes](https://github.com/actions/upload-artifact/releases)
+  - [Commits](https://github.com/actions/upload-artifact/compare/bbbca2ddaa5d8feaa63e36b76fdaad77386f024f...043fb46d1a93c77aae656e7c1c64a875d1fc6a0a)
+
+  ---
+  updated-dependencies:
+  - dependency-name: actions/upload-artifact
+    dependency-version: 7.0.1
+    dependency-type: direct:production
+    update-type: version-update:semver-patch
+  ...
+
+* Merge pull request #154 from adulau/dependabot/github_actions/github/codeql-action-4.35.1. [Alexandre Dulaunoy]
+
+  Bump github/codeql-action from 4.34.1 to 4.35.1
+
+* Bump github/codeql-action from 4.34.1 to 4.35.1. [dependabot[bot]]
+
+  Bumps [github/codeql-action](https://github.com/github/codeql-action) from 4.34.1 to 4.35.1.
+  - [Release notes](https://github.com/github/codeql-action/releases)
+  - [Commits](https://github.com/github/codeql-action/compare/v4.34.1...v4.35.1)
+
+  ---
+  updated-dependencies:
+  - dependency-name: github/codeql-action
+    dependency-version: 4.35.1
+    dependency-type: direct:production
+    update-type: version-update:semver-minor
+  ...
+
+* Merge pull request #153 from adulau/dependabot/github_actions/github/codeql-action-4.34.1. [Alexandre Dulaunoy]
+
+  Bump github/codeql-action from 4.32.6 to 4.34.1
+
+* Bump github/codeql-action from 4.32.6 to 4.34.1. [dependabot[bot]]
+
+  Bumps [github/codeql-action](https://github.com/github/codeql-action) from 4.32.6 to 4.34.1.
+  - [Release notes](https://github.com/github/codeql-action/releases)
+  - [Commits](https://github.com/github/codeql-action/compare/v4.32.6...v4.34.1)
+
+  ---
+  updated-dependencies:
+  - dependency-name: github/codeql-action
+    dependency-version: 4.34.1
+    dependency-type: direct:production
+    update-type: version-update:semver-minor
+  ...
+
+* Merge pull request #152 from adulau/dependabot/github_actions/github/codeql-action-4.32.6. [Alexandre Dulaunoy]
+
+  Bump github/codeql-action from 4.32.3 to 4.32.6
+
+* Bump github/codeql-action from 4.32.3 to 4.32.6. [dependabot[bot]]
+
+  Bumps [github/codeql-action](https://github.com/github/codeql-action) from 4.32.3 to 4.32.6.
+  - [Release notes](https://github.com/github/codeql-action/releases)
+  - [Commits](https://github.com/github/codeql-action/compare/v4.32.3...v4.32.6)
+
+  ---
+  updated-dependencies:
+  - dependency-name: github/codeql-action
+    dependency-version: 4.32.6
+    dependency-type: direct:production
+    update-type: version-update:semver-patch
+  ...
+
+* Merge pull request #151 from adulau/dependabot/github_actions/actions/upload-artifact-7.0.0. [Alexandre Dulaunoy]
+
+  Bump actions/upload-artifact from 6.0.0 to 7.0.0
+
+* Bump actions/upload-artifact from 6.0.0 to 7.0.0. [dependabot[bot]]
+
+  Bumps [actions/upload-artifact](https://github.com/actions/upload-artifact) from 6.0.0 to 7.0.0.
+  - [Release notes](https://github.com/actions/upload-artifact/releases)
+  - [Commits](https://github.com/actions/upload-artifact/compare/b7c566a772e6b6bfb58ed0dc250532a479d7789f...bbbca2ddaa5d8feaa63e36b76fdaad77386f024f)
+
+  ---
+  updated-dependencies:
+  - dependency-name: actions/upload-artifact
+    dependency-version: 7.0.0
+    dependency-type: direct:production
+    update-type: version-update:semver-major
+  ...
+
+* Merge pull request #149 from adulau/dependabot/github_actions/github/codeql-action-4.32.3. [Alexandre Dulaunoy]
+
+  Bump github/codeql-action from 4.31.10 to 4.32.3
+
+* Bump github/codeql-action from 4.31.10 to 4.32.3. [dependabot[bot]]
+
+  Bumps [github/codeql-action](https://github.com/github/codeql-action) from 4.31.10 to 4.32.3.
+  - [Release notes](https://github.com/github/codeql-action/releases)
+  - [Commits](https://github.com/github/codeql-action/compare/v4.31.10...v4.32.3)
+
+  ---
+  updated-dependencies:
+  - dependency-name: github/codeql-action
+    dependency-version: 4.32.3
+    dependency-type: direct:production
+    update-type: version-update:semver-minor
+  ...
+
+* Merge pull request #146 from adulau/dependabot/github_actions/actions/checkout-6.0.2. [Alexandre Dulaunoy]
+
+  Bump actions/checkout from 6.0.1 to 6.0.2
+
+* Bump actions/checkout from 6.0.1 to 6.0.2. [dependabot[bot]]
+
+  Bumps [actions/checkout](https://github.com/actions/checkout) from 6.0.1 to 6.0.2.
+  - [Release notes](https://github.com/actions/checkout/releases)
+  - [Commits](https://github.com/actions/checkout/compare/v6.0.1...v6.0.2)
+
+  ---
+  updated-dependencies:
+  - dependency-name: actions/checkout
+    dependency-version: 6.0.2
+    dependency-type: direct:production
+    update-type: version-update:semver-patch
+  ...
+
+* Merge pull request #144 from adulau/dependabot/github_actions/github/codeql-action-4.31.10. [Alexandre Dulaunoy]
+
+  Bump github/codeql-action from 4.31.9 to 4.31.10
+
+* Bump github/codeql-action from 4.31.9 to 4.31.10. [dependabot[bot]]
+
+  Bumps [github/codeql-action](https://github.com/github/codeql-action) from 4.31.9 to 4.31.10.
+  - [Release notes](https://github.com/github/codeql-action/releases)
+  - [Commits](https://github.com/github/codeql-action/compare/v4.31.9...v4.31.10)
+
+  ---
+  updated-dependencies:
+  - dependency-name: github/codeql-action
+    dependency-version: 4.31.10
+    dependency-type: direct:production
+    update-type: version-update:semver-patch
+  ...
+
+* Merge pull request #143 from adulau/dependabot/github_actions/github/codeql-action-4.31.9. [Alexandre Dulaunoy]
+
+  Bump github/codeql-action from 4.31.8 to 4.31.9
+
+* Bump github/codeql-action from 4.31.8 to 4.31.9. [dependabot[bot]]
+
+  Bumps [github/codeql-action](https://github.com/github/codeql-action) from 4.31.8 to 4.31.9.
+  - [Release notes](https://github.com/github/codeql-action/releases)
+  - [Commits](https://github.com/github/codeql-action/compare/v4.31.8...v4.31.9)
+
+  ---
+  updated-dependencies:
+  - dependency-name: github/codeql-action
+    dependency-version: 4.31.9
+    dependency-type: direct:production
+    update-type: version-update:semver-patch
+  ...
+
+* Merge pull request #142 from adulau/dependabot/github_actions/github/codeql-action-4.31.8. [Alexandre Dulaunoy]
+
+  Bump github/codeql-action from 4.31.7 to 4.31.8
+
+* Bump github/codeql-action from 4.31.7 to 4.31.8. [dependabot[bot]]
+
+  Bumps [github/codeql-action](https://github.com/github/codeql-action) from 4.31.7 to 4.31.8.
+  - [Release notes](https://github.com/github/codeql-action/releases)
+  - [Commits](https://github.com/github/codeql-action/compare/v4.31.7...v4.31.8)
+
+  ---
+  updated-dependencies:
+  - dependency-name: github/codeql-action
+    dependency-version: 4.31.8
+    dependency-type: direct:production
+    update-type: version-update:semver-patch
+  ...
+
+* Merge pull request #141 from adulau/dependabot/github_actions/actions/upload-artifact-6.0.0. [Alexandre Dulaunoy]
+
+  Bump actions/upload-artifact from 5.0.0 to 6.0.0
+
+* Bump actions/upload-artifact from 5.0.0 to 6.0.0. [dependabot[bot]]
+
+  Bumps [actions/upload-artifact](https://github.com/actions/upload-artifact) from 5.0.0 to 6.0.0.
+  - [Release notes](https://github.com/actions/upload-artifact/releases)
+  - [Commits](https://github.com/actions/upload-artifact/compare/330a01c490aca151604b8cf639adc76d48f6c5d4...b7c566a772e6b6bfb58ed0dc250532a479d7789f)
+
+  ---
+  updated-dependencies:
+  - dependency-name: actions/upload-artifact
+    dependency-version: 6.0.0
+    dependency-type: direct:production
+    update-type: version-update:semver-major
+  ...
+
+* Merge pull request #140 from adulau/dependabot/github_actions/github/codeql-action-4.31.7. [Alexandre Dulaunoy]
+
+  Bump github/codeql-action from 4.31.5 to 4.31.7
+
+* Bump github/codeql-action from 4.31.5 to 4.31.7. [dependabot[bot]]
+
+  Bumps [github/codeql-action](https://github.com/github/codeql-action) from 4.31.5 to 4.31.7.
+  - [Release notes](https://github.com/github/codeql-action/releases)
+  - [Commits](https://github.com/github/codeql-action/compare/v4.31.5...v4.31.7)
+
+  ---
+  updated-dependencies:
+  - dependency-name: github/codeql-action
+    dependency-version: 4.31.7
+    dependency-type: direct:production
+    update-type: version-update:semver-patch
+  ...
+
+* Merge pull request #139 from adulau/dependabot/github_actions/actions/checkout-6.0.1. [Alexandre Dulaunoy]
+
+  Bump actions/checkout from 6.0.0 to 6.0.1
+
+* Bump actions/checkout from 6.0.0 to 6.0.1. [dependabot[bot]]
+
+  Bumps [actions/checkout](https://github.com/actions/checkout) from 6.0.0 to 6.0.1.
+  - [Release notes](https://github.com/actions/checkout/releases)
+  - [Commits](https://github.com/actions/checkout/compare/v6...v6.0.1)
+
+  ---
+  updated-dependencies:
+  - dependency-name: actions/checkout
+    dependency-version: 6.0.1
+    dependency-type: direct:production
+    update-type: version-update:semver-patch
+  ...
+
+* Merge pull request #138 from adulau/dependabot/github_actions/github/codeql-action-4.31.5. [Alexandre Dulaunoy]
+
+  Bump github/codeql-action from 4.31.4 to 4.31.5
+
+* Bump github/codeql-action from 4.31.4 to 4.31.5. [dependabot[bot]]
+
+  Bumps [github/codeql-action](https://github.com/github/codeql-action) from 4.31.4 to 4.31.5.
+  - [Release notes](https://github.com/github/codeql-action/releases)
+  - [Commits](https://github.com/github/codeql-action/compare/v4.31.4...v4.31.5)
+
+  ---
+  updated-dependencies:
+  - dependency-name: github/codeql-action
+    dependency-version: 4.31.5
+    dependency-type: direct:production
+    update-type: version-update:semver-patch
+  ...
+
+* Merge pull request #137 from adulau/dependabot/github_actions/actions/checkout-6.0.0. [Alexandre Dulaunoy]
+
+  Bump actions/checkout from 5.0.1 to 6.0.0
+
+* Bump actions/checkout from 5.0.1 to 6.0.0. [dependabot[bot]]
+
+  Bumps [actions/checkout](https://github.com/actions/checkout) from 5.0.1 to 6.0.0.
+  - [Release notes](https://github.com/actions/checkout/releases)
+  - [Commits](https://github.com/actions/checkout/compare/v5.0.1...v6)
+
+  ---
+  updated-dependencies:
+  - dependency-name: actions/checkout
+    dependency-version: 6.0.0
+    dependency-type: direct:production
+    update-type: version-update:semver-major
+  ...
+
+* Merge pull request #136 from adulau/dependabot/github_actions/actions/checkout-6. [Alexandre Dulaunoy]
+
+  Bump actions/checkout from 5 to 6
+
+* Bump actions/checkout from 5 to 6. [dependabot[bot]]
+
+  Bumps [actions/checkout](https://github.com/actions/checkout) from 5 to 6.
+  - [Release notes](https://github.com/actions/checkout/releases)
+  - [Commits](https://github.com/actions/checkout/compare/v5...v6)
+
+  ---
+  updated-dependencies:
+  - dependency-name: actions/checkout
+    dependency-version: '6'
+    dependency-type: direct:production
+    update-type: version-update:semver-major
+  ...
+
+* Merge pull request #135 from adulau/dependabot/github_actions/github/codeql-action-4.31.4. [Alexandre Dulaunoy]
+
+  Bump github/codeql-action from 4.31.2 to 4.31.4
+
+* Bump github/codeql-action from 4.31.2 to 4.31.4. [dependabot[bot]]
+
+  Bumps [github/codeql-action](https://github.com/github/codeql-action) from 4.31.2 to 4.31.4.
+  - [Release notes](https://github.com/github/codeql-action/releases)
+  - [Commits](https://github.com/github/codeql-action/compare/v4.31.2...v4.31.4)
+
+  ---
+  updated-dependencies:
+  - dependency-name: github/codeql-action
+    dependency-version: 4.31.4
+    dependency-type: direct:production
+    update-type: version-update:semver-patch
+  ...
+
+* Merge pull request #134 from adulau/dependabot/github_actions/github/codeql-action-4.31.2. [Alexandre Dulaunoy]
+
+  Bump github/codeql-action from 4.31.0 to 4.31.2
+
+* Bump github/codeql-action from 4.31.0 to 4.31.2. [dependabot[bot]]
+
+  Bumps [github/codeql-action](https://github.com/github/codeql-action) from 4.31.0 to 4.31.2.
+  - [Release notes](https://github.com/github/codeql-action/releases)
+  - [Commits](https://github.com/github/codeql-action/compare/v4.31.0...v4.31.2)
+
+  ---
+  updated-dependencies:
+  - dependency-name: github/codeql-action
+    dependency-version: 4.31.2
+    dependency-type: direct:production
+    update-type: version-update:semver-patch
+  ...
+
+* Merge pull request #133 from adulau/dependabot/github_actions/actions/upload-artifact-5.0.0. [Alexandre Dulaunoy]
+
+  Bump actions/upload-artifact from 4.6.2 to 5.0.0
+
+* Bump actions/upload-artifact from 4.6.2 to 5.0.0. [dependabot[bot]]
+
+  Bumps [actions/upload-artifact](https://github.com/actions/upload-artifact) from 4.6.2 to 5.0.0.
+  - [Release notes](https://github.com/actions/upload-artifact/releases)
+  - [Commits](https://github.com/actions/upload-artifact/compare/ea165f8d65b6e75b540449e92b4886f43607fa02...330a01c490aca151604b8cf639adc76d48f6c5d4)
+
+  ---
+  updated-dependencies:
+  - dependency-name: actions/upload-artifact
+    dependency-version: 5.0.0
+    dependency-type: direct:production
+    update-type: version-update:semver-major
+  ...
+
+* Merge pull request #132 from adulau/dependabot/github_actions/github/codeql-action-4.31.0. [Alexandre Dulaunoy]
+
+  Bump github/codeql-action from 4.30.9 to 4.31.0
+
+* Bump github/codeql-action from 4.30.9 to 4.31.0. [dependabot[bot]]
+
+  Bumps [github/codeql-action](https://github.com/github/codeql-action) from 4.30.9 to 4.31.0.
+  - [Release notes](https://github.com/github/codeql-action/releases)
+  - [Commits](https://github.com/github/codeql-action/compare/v4.30.9...v4.31.0)
+
+  ---
+  updated-dependencies:
+  - dependency-name: github/codeql-action
+    dependency-version: 4.31.0
+    dependency-type: direct:production
+    update-type: version-update:semver-minor
+  ...
+
+* Merge pull request #131 from adulau/dependabot/github_actions/github/codeql-action-4.30.9. [Alexandre Dulaunoy]
+
+  Bump github/codeql-action from 3.30.8 to 4.30.9
+
+* Bump github/codeql-action from 3.30.8 to 4.30.9. [dependabot[bot]]
+
+  Bumps [github/codeql-action](https://github.com/github/codeql-action) from 3.30.8 to 4.30.9.
+  - [Release notes](https://github.com/github/codeql-action/releases)
+  - [Commits](https://github.com/github/codeql-action/compare/v3.30.8...v4.30.9)
+
+  ---
+  updated-dependencies:
+  - dependency-name: github/codeql-action
+    dependency-version: 4.30.9
+    dependency-type: direct:production
+    update-type: version-update:semver-major
+  ...
+
+* Merge pull request #130 from adulau/dependabot/github_actions/github/codeql-action-4. [Alexandre Dulaunoy]
+
+  Bump github/codeql-action from 3 to 4
+
+* Bump github/codeql-action from 3 to 4. [dependabot[bot]]
+
+  Bumps [github/codeql-action](https://github.com/github/codeql-action) from 3 to 4.
+  - [Release notes](https://github.com/github/codeql-action/releases)
+  - [Commits](https://github.com/github/codeql-action/compare/v3...v4)
+
+  ---
+  updated-dependencies:
+  - dependency-name: github/codeql-action
+    dependency-version: '4'
+    dependency-type: direct:production
+    update-type: version-update:semver-major
+  ...
+
+* Merge pull request #129 from adulau/dependabot/github_actions/ossf/scorecard-action-2.4.3. [Alexandre Dulaunoy]
+
+  Bump ossf/scorecard-action from 2.4.2 to 2.4.3
+
+* Bump ossf/scorecard-action from 2.4.2 to 2.4.3. [dependabot[bot]]
+
+  Bumps [ossf/scorecard-action](https://github.com/ossf/scorecard-action) from 2.4.2 to 2.4.3.
+  - [Release notes](https://github.com/ossf/scorecard-action/releases)
+  - [Changelog](https://github.com/ossf/scorecard-action/blob/main/RELEASE.md)
+  - [Commits](https://github.com/ossf/scorecard-action/compare/05b42c624433fc40578a4040d5cf5e36ddca8cde...4eaacf0543bb3f2c246792bd56e8cdeffafb205a)
+
+  ---
+  updated-dependencies:
+  - dependency-name: ossf/scorecard-action
+    dependency-version: 2.4.3
+    dependency-type: direct:production
+    update-type: version-update:semver-patch
+  ...
+
+* Merge pull request #126 from adulau/dependabot/github_actions/actions/checkout-5. [Alexandre Dulaunoy]
+
+  Bump actions/checkout from 4 to 5
+
+* Bump actions/checkout from 4 to 5. [dependabot[bot]]
+
+  Bumps [actions/checkout](https://github.com/actions/checkout) from 4 to 5.
+  - [Release notes](https://github.com/actions/checkout/releases)
+  - [Commits](https://github.com/actions/checkout/compare/v4...v5)
+
+  ---
+  updated-dependencies:
+  - dependency-name: actions/checkout
+    dependency-version: '5'
+    dependency-type: direct:production
+    update-type: version-update:semver-major
+  ...
+
+* Merge pull request #120 from infokek/segfault-on-some-pcap-fix. [Alexandre Dulaunoy]
+
+  TLSv1.3 garbage in flow fix and segmentation fault fix
+
+* Fix of session dualism. [Sergey Komarov]
+
+* Tlsv1.3 garbage flows fix. [Sergey Komarov]
+
+* Merge pull request #125 from adulau/dependabot/github_actions/ossf/scorecard-action-2.4.2. [Alexandre Dulaunoy]
+
+  Bump ossf/scorecard-action from 2.4.1 to 2.4.2
+
+* Bump ossf/scorecard-action from 2.4.1 to 2.4.2. [dependabot[bot]]
+
+  Bumps [ossf/scorecard-action](https://github.com/ossf/scorecard-action) from 2.4.1 to 2.4.2.
+  - [Release notes](https://github.com/ossf/scorecard-action/releases)
+  - [Changelog](https://github.com/ossf/scorecard-action/blob/main/RELEASE.md)
+  - [Commits](https://github.com/ossf/scorecard-action/compare/f49aabe0b5af0936a0987cfb85d86b75731b0186...05b42c624433fc40578a4040d5cf5e36ddca8cde)
+
+  ---
+  updated-dependencies:
+  - dependency-name: ossf/scorecard-action
+    dependency-version: 2.4.2
+    dependency-type: direct:production
+    update-type: version-update:semver-patch
+  ...
+
+* Merge pull request #123 from adulau/dependabot/github_actions/actions/upload-artifact-4.6.2. [Alexandre Dulaunoy]
+
+  Bump actions/upload-artifact from 4.6.1 to 4.6.2
+
+* Bump actions/upload-artifact from 4.6.1 to 4.6.2. [dependabot[bot]]
+
+  Bumps [actions/upload-artifact](https://github.com/actions/upload-artifact) from 4.6.1 to 4.6.2.
+  - [Release notes](https://github.com/actions/upload-artifact/releases)
+  - [Commits](https://github.com/actions/upload-artifact/compare/4cec3d8aa04e39d1a68397de0c4cd6fb9dce8ec1...ea165f8d65b6e75b540449e92b4886f43607fa02)
+
+  ---
+  updated-dependencies:
+  - dependency-name: actions/upload-artifact
+    dependency-type: direct:production
+    update-type: version-update:semver-patch
+  ...
+
+* Merge pull request #122 from adulau/dependabot/github_actions/actions/upload-artifact-4.6.1. [Alexandre Dulaunoy]
+
+  Bump actions/upload-artifact from 4.6.0 to 4.6.1
+
+* Bump actions/upload-artifact from 4.6.0 to 4.6.1. [dependabot[bot]]
+
+  Bumps [actions/upload-artifact](https://github.com/actions/upload-artifact) from 4.6.0 to 4.6.1.
+  - [Release notes](https://github.com/actions/upload-artifact/releases)
+  - [Commits](https://github.com/actions/upload-artifact/compare/65c4c4a1ddee5b72f698fdd19549f0f0fb45cf08...4cec3d8aa04e39d1a68397de0c4cd6fb9dce8ec1)
+
+  ---
+  updated-dependencies:
+  - dependency-name: actions/upload-artifact
+    dependency-type: direct:production
+    update-type: version-update:semver-patch
+  ...
+
+* Merge pull request #121 from adulau/dependabot/github_actions/ossf/scorecard-action-2.4.1. [Alexandre Dulaunoy]
+
+  Bump ossf/scorecard-action from 2.4.0 to 2.4.1
+
+* Bump ossf/scorecard-action from 2.4.0 to 2.4.1. [dependabot[bot]]
+
+  Bumps [ossf/scorecard-action](https://github.com/ossf/scorecard-action) from 2.4.0 to 2.4.1.
+  - [Release notes](https://github.com/ossf/scorecard-action/releases)
+  - [Changelog](https://github.com/ossf/scorecard-action/blob/main/RELEASE.md)
+  - [Commits](https://github.com/ossf/scorecard-action/compare/62b2cac7ed8198b15735ed49ab1e5cf35480ba46...f49aabe0b5af0936a0987cfb85d86b75731b0186)
+
+  ---
+  updated-dependencies:
+  - dependency-name: ossf/scorecard-action
+    dependency-type: direct:production
+    update-type: version-update:semver-patch
+  ...
+
+* Merge pull request #119 from adulau/dependabot/github_actions/actions/upload-artifact-4.6.0. [Alexandre Dulaunoy]
+
+  Bump actions/upload-artifact from 4.5.0 to 4.6.0
+
+* Bump actions/upload-artifact from 4.5.0 to 4.6.0. [dependabot[bot]]
+
+  Bumps [actions/upload-artifact](https://github.com/actions/upload-artifact) from 4.5.0 to 4.6.0.
+  - [Release notes](https://github.com/actions/upload-artifact/releases)
+  - [Commits](https://github.com/actions/upload-artifact/compare/6f51ac03b9356f520e9adb1b1b7802705f340c2b...65c4c4a1ddee5b72f698fdd19549f0f0fb45cf08)
+
+  ---
+  updated-dependencies:
+  - dependency-name: actions/upload-artifact
+    dependency-type: direct:production
+    update-type: version-update:semver-minor
+  ...
+
+* Merge pull request #117 from adulau/dependabot/github_actions/actions/upload-artifact-4.5.0. [Alexandre Dulaunoy]
+
+  Bump actions/upload-artifact from 4.4.3 to 4.5.0
+
+* Bump actions/upload-artifact from 4.4.3 to 4.5.0. [dependabot[bot]]
+
+  Bumps [actions/upload-artifact](https://github.com/actions/upload-artifact) from 4.4.3 to 4.5.0.
+  - [Release notes](https://github.com/actions/upload-artifact/releases)
+  - [Commits](https://github.com/actions/upload-artifact/compare/b4b15b8c7c6ac21ea08fcf65892d2ee8f75cf882...6f51ac03b9356f520e9adb1b1b7802705f340c2b)
+
+  ---
+  updated-dependencies:
+  - dependency-name: actions/upload-artifact
+    dependency-type: direct:production
+    update-type: version-update:semver-minor
+  ...
+
+* Update README.md. [Alexandre Dulaunoy]
+
+* Update README.md. [Alexandre Dulaunoy]
+
+
 ## v1.9 (2024-11-03)
 
 ### Other
