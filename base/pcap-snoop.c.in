@@ -538,7 +538,9 @@ int main(int argc, char **argv) {
     if(pcap_compile(p, &fp, filter, 0, netmask) < 0)
       verr_exit("PCAP: %s\n", pcap_geterr(p));
 
-    if(pcap_setfilter(p, &fp) < 0)
+    r = pcap_setfilter(p, &fp);
+    pcap_freecode(&fp);
+    if(r < 0)
       verr_exit("PCAP: %s\n", pcap_geterr(p));
   }
 

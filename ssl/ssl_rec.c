@@ -192,9 +192,10 @@ int ssl_destroy_rec_decoder(ssl_rec_decoder **dp) {
 #define MSB(a) ((a >> 8) & 0xff)
 #define LSB(a) (a & 0xff)
 
-int tls13_update_rec_key(ssl_rec_decoder *d, UCHAR *newkey, UCHAR *newiv) {
-  d->write_key->data = newkey;
-  d->implicit_iv->data = newiv;
+int tls13_update_rec_key(ssl_rec_decoder *d, const UCHAR *newkey,
+                         const UCHAR *newiv) {
+  memcpy(d->write_key->data, newkey, d->write_key->len);
+  memcpy(d->implicit_iv->data, newiv, d->implicit_iv->len);
   d->seq = 0;
   return 0;
 }

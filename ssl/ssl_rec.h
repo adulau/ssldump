@@ -69,8 +69,8 @@ int tls13_decode_rec_data PROTO_LIST((ssl_obj * ssl,
                                       UCHAR *out,
                                       int *outl));
 int tls13_update_rec_key PROTO_LIST((ssl_rec_decoder * d,
-                                     UCHAR *newkey,
-                                     UCHAR *newiv));
+                                     const UCHAR *newkey,
+                                     const UCHAR *newiv));
 
 int ssl3_check_mac(ssl_rec_decoder *d,
                    int ct,
