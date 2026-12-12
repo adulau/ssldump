@@ -144,6 +144,12 @@ if(BUILD_TESTING)
                 ${PROJECT_SOURCE_DIR}/tests/test_pcap_endpoints.py
                 $<TARGET_FILE:ssldump>
         )
+        add_test(NAME tls12_ticket
+            COMMAND ${Python3_EXECUTABLE}
+                ${PROJECT_SOURCE_DIR}/tests/test_tls12_ticket.py
+                $<TARGET_FILE:ssldump>
+                ${PROJECT_SOURCE_DIR}/samples/tls1.2_ticket.pcap
+        )
     endif()
 endif()
 
