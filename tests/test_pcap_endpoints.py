@@ -8,20 +8,26 @@ import sys
 import tempfile
 
 
-def write_connection(path, client, server):
+def write_connection(path, client, server, payloads=()):
     # A handshake and FIN exercise the writer without requiring TLS keys.
     packets = [
-        (client, server, 10, 0, 0x02),
-        (server, client, 20, 11, 0x12),
-        (client, server, 11, 21, 0x10),
-        (client, server, 11, 21, 0x11),
+        (client, server, 10, 0, 0x02, b""),
+        (server, client, 20, 11, 0x12, b""),
+        (client, server, 11, 21, 0x10, b""),
     ]
+    seqs = {client: 11, server: 21}
+    for from_client, payload in payloads:
+        src, dst = (client, server) if from_client else (server, client)
+        packets.append((src, dst, seqs[src], seqs[dst], 0x18, payload))
+        seqs[src] += len(payload)
+    packets.append((client, server, seqs[client], seqs[server], 0x11, b""))
+
     with path.open("wb") as stream:
         stream.write(struct.pack("<IHHIIII", 0xA1B2C3D4, 2, 4, 0, 0, 65535, 1))
-        for src, dst, seq, ack, flags in packets:
+        for src, dst, seq, ack, flags, payload in packets:
             tcp = struct.pack(
                 "!HHIIBBHHH", src[1], dst[1], seq, ack, 0x50, flags, 8192, 0, 0
-            )
+            ) + payload
             if src[0].version == 6:
                 header = struct.pack("!HIHBB", 0x86DD, 6 << 28, len(tcp), 6, 64)
             else:

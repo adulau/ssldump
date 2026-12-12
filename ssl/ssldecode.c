@@ -52,9 +52,10 @@
 #include <openssl/err.h>
 #include <openssl/kdf.h>
 #include <openssl/ssl.h>
-#include <openssl/hmac.h>
 #include <openssl/evp.h>
 #include <openssl/md5.h>
+#include <openssl/rsa.h>
+#include <openssl/sha.h>
 #include <openssl/x509v3.h>
 #endif
 #include "ssldecode.h"
@@ -164,11 +165,9 @@ int ssl_decode_ctx_create(ssl_decode_ctx **dp,
   ssl_decode_ctx *d = 0;
   int _status;
 
-  SSL_library_init();
-  OpenSSL_add_all_algorithms();
   if(!(d = (ssl_decode_ctx *)malloc(sizeof(ssl_decode_ctx))))
     ABORT(R_NO_MEMORY);
-  if(!(d->ssl_ctx = SSL_CTX_new(SSLv23_server_method())))
+  if(!(d->ssl_ctx = SSL_CTX_new(TLS_server_method())))
     ABORT(R_NO_MEMORY);
   if(keyfile) {
     if(pass) {
@@ -630,6 +629,45 @@ abort:
 #endif
 }
 
+#ifdef OPENSSL
+static int ssl_decrypt_premaster(EVP_PKEY *key, const UCHAR *msg, int len,
+                                 Data **out) {
+  EVP_PKEY_CTX *ctx;
+  Data *pms = NULL;
+  int _status;
+  int capacity = EVP_PKEY_size(key);
+  size_t pms_len;
+
+  if(capacity <= 0 || len <= 0 || len > capacity)
+    return SSL_BAD_PMS;
+
+  ctx = EVP_PKEY_CTX_new(key, NULL);
+  if(!ctx)
+    return R_NO_MEMORY;
+  if(EVP_PKEY_decrypt_init(ctx) <= 0 ||
+     EVP_PKEY_CTX_set_rsa_padding(ctx, RSA_PKCS1_PADDING) <= 0)
+    ABORT(SSL_BAD_PMS);
+
+  _status = r_data_alloc(&pms, capacity);
+  if(_status)
+    goto abort;
+
+  pms_len = capacity;
+  if(EVP_PKEY_decrypt(ctx, pms->data, &pms_len, msg, len) <= 0 || pms_len != 48)
+    ABORT(SSL_BAD_PMS);
+
+  pms->len = pms_len;
+  r_data_destroy(out);
+  *out = pms;
+  pms = NULL;
+  _status = 0;
+abort:
+  r_data_destroy(&pms);
+  EVP_PKEY_CTX_free(ctx);
+  return _status;
+}
+#endif
+
 /* This only works with RSA because the other cipher suites
    offer PFS. Yuck. */
 int ssl_process_client_key_exchange(ssl_obj *ssl,
@@ -638,9 +676,7 @@ int ssl_process_client_key_exchange(ssl_obj *ssl,
                                     int len) {
 #ifdef OPENSSL
   int r, _status;
-  int i;
   EVP_PKEY *pk;
-  const BIGNUM *n;
 
   /* Remove the master secret if it was there
      to force keying material regeneration in
@@ -661,17 +697,8 @@ int ssl_process_client_key_exchange(ssl_obj *ssl,
     if(EVP_PKEY_id(pk) != EVP_PKEY_RSA)
       return -1;
 
-    RSA_get0_key(EVP_PKEY_get0_RSA(pk), &n, NULL, NULL);
-    if((r = r_data_alloc(&d->PMS, BN_num_bytes(n))))
+    if((r = ssl_decrypt_premaster(pk, msg, len, &d->PMS)))
       ABORT(r);
-
-    i = RSA_private_decrypt(len, msg, d->PMS->data, EVP_PKEY_get0_RSA(pk),
-                            RSA_PKCS1_PADDING);
-
-    if(i != 48)
-      ABORT(SSL_BAD_PMS);
-
-    d->PMS->len = 48;
 
     CRDUMPD("PMS", d->PMS);
   }
@@ -710,27 +737,40 @@ static int tls_P_hash(ssl_obj *ssl,
   UCHAR *ptr = out->data;
   int left = out->len;
   int tocpy;
-  UCHAR *A;
-  UCHAR _A[128], tmp[128];
-  unsigned int A_l, tmp_l;
-  HMAC_CTX *hm = HMAC_CTX_new();
+  const UCHAR *A = seed->data;
+  UCHAR next[EVP_MAX_MD_SIZE], tmp[EVP_MAX_MD_SIZE];
+  size_t A_l = seed->len;
+  EVP_MD_CTX *ctx = EVP_MD_CTX_new();
+  EVP_PKEY *key = NULL;
+  int _status;
+  const UCHAR zero = 0;
+
+  if(!ctx)
+    return R_NO_MEMORY;
+  /* The export IV PRF uses an empty key. HMAC pads it with zeroes. */
+  key = EVP_PKEY_new_mac_key(EVP_PKEY_HMAC, NULL,
+                            secret->len ? secret->data : &zero,
+                            secret->len ? secret->len : 1);
+  if(!key)
+    ABORT(R_INTERNAL);
 
   CRDUMPD("P_hash secret", secret);
   CRDUMPD("P_hash seed", seed);
 
-  A = seed->data;
-  A_l = seed->len;
-
   while(left) {
-    HMAC_Init_ex(hm, secret->data, secret->len, md, NULL);
-    HMAC_Update(hm, A, A_l);
-    HMAC_Final(hm, _A, &A_l);
-    A = _A;
+    size_t next_len = sizeof(next), tmp_l = sizeof(tmp);
 
-    HMAC_Init_ex(hm, secret->data, secret->len, md, NULL);
-    HMAC_Update(hm, A, A_l);
-    HMAC_Update(hm, seed->data, seed->len);
-    HMAC_Final(hm, tmp, &tmp_l);
+    if(EVP_DigestSignInit(ctx, NULL, md, NULL, key) != 1 ||
+       EVP_DigestSignUpdate(ctx, A, A_l) != 1 ||
+       EVP_DigestSignFinal(ctx, next, &next_len) != 1 ||
+       EVP_DigestSignInit(ctx, NULL, md, NULL, key) != 1 ||
+       EVP_DigestSignUpdate(ctx, next, next_len) != 1 ||
+       EVP_DigestSignUpdate(ctx, seed->data, seed->len) != 1 ||
+       EVP_DigestSignFinal(ctx, tmp, &tmp_l) != 1 || !tmp_l)
+      ABORT(R_INTERNAL);
+
+    A = next;
+    A_l = next_len;
 
     tocpy = MIN(left, tmp_l);
     memcpy(ptr, tmp, tocpy);
@@ -738,10 +778,12 @@ static int tls_P_hash(ssl_obj *ssl,
     left -= tocpy;
   }
 
-  HMAC_CTX_free(hm);
   CRDUMPD("P_hash out", out);
-
-  return 0;
+  _status = 0;
+abort:
+  EVP_MD_CTX_free(ctx);
+  EVP_PKEY_free(key);
+  return _status;
 }
 
 static int tls_prf(ssl_obj *ssl,
@@ -752,7 +794,7 @@ static int tls_prf(ssl_obj *ssl,
                    Data *out) {
   int r, _status;
   Data *md5_out = 0, *sha_out = 0;
-  Data *seed;
+  Data *seed = NULL;
   UCHAR *ptr;
   Data *S1 = 0, *S2 = 0;
   int i, S_l;
@@ -768,8 +810,8 @@ static int tls_prf(ssl_obj *ssl,
   ptr += strlen(usage);
   memcpy(ptr, rnd1->data, rnd1->len);
   ptr += rnd1->len;
-  memcpy(ptr, rnd2->data, rnd2->len);
-  ptr += rnd2->len;
+  if(rnd2->len)
+    memcpy(ptr, rnd2->data, rnd2->len);
 
   S_l = secret->len / 2 + secret->len % 2;
 
@@ -811,7 +853,7 @@ static int tls12_prf(ssl_obj *ssl,
   const EVP_MD *md;
   int r, _status;
   Data *sha_out = 0;
-  Data *seed;
+  Data *seed = NULL;
   UCHAR *ptr;
   int i, dgi;
 
@@ -824,8 +866,8 @@ static int tls12_prf(ssl_obj *ssl,
   ptr += strlen(usage);
   memcpy(ptr, rnd1->data, rnd1->len);
   ptr += rnd1->len;
-  memcpy(ptr, rnd2->data, rnd2->len);
-  ptr += rnd2->len;
+  if(rnd2->len)
+    memcpy(ptr, rnd2->data, rnd2->len);
 
   /* Earlier versions of openssl didn't have SHA256 of course... */
   dgi = MAX(DIG_SHA256, ssl->cs->dig);
@@ -833,7 +875,7 @@ static int tls12_prf(ssl_obj *ssl,
   if((md = EVP_get_digestbyname(digests[dgi])) == NULL) {
     DBG((0, "Cannot get EVP for digest %s, openssl library current?",
          digests[dgi]));
-    ERETURN(SSL_BAD_MAC);
+    ABORT(SSL_BAD_MAC);
   }
   if((r = tls_P_hash(ssl, secret, seed, md, sha_out)))
     ABORT(r);
@@ -849,96 +891,99 @@ abort:
   return _status;
 }
 
+static int ssl3_export_md5(const Data *key, const Data *r1, const Data *r2,
+                           UCHAR *out) {
+  EVP_MD_CTX *ctx = EVP_MD_CTX_new();
+  unsigned int len;
+  int ok;
+
+  if(!ctx)
+    return R_NO_MEMORY;
+
+  ok = EVP_DigestInit_ex(ctx, EVP_md5(), NULL) == 1 &&
+       (!key || EVP_DigestUpdate(ctx, key->data, key->len) == 1) &&
+       EVP_DigestUpdate(ctx, r1->data, r1->len) == 1 &&
+       EVP_DigestUpdate(ctx, r2->data, r2->len) == 1 &&
+       EVP_DigestFinal_ex(ctx, out, &len) == 1;
+  EVP_MD_CTX_free(ctx);
+  return ok ? 0 : R_INTERNAL;
+}
+
 static int ssl3_generate_export_iv(ssl_obj *ssl,
                                    Data *r1,
                                    Data *r2,
                                    Data *out) {
-  MD5_CTX md5;
-  UCHAR tmp[16];
+  UCHAR tmp[MD5_DIGEST_LENGTH];
+  int r;
 
-  MD5_Init(&md5);
-  MD5_Update(&md5, r1->data, r1->len);
-  MD5_Update(&md5, r2->data, r2->len);
-  MD5_Final(tmp, &md5);
-
+  if(out->len > sizeof(tmp))
+    return R_INTERNAL;
+  r = ssl3_export_md5(NULL, r1, r2, tmp);
+  if(r)
+    return r;
   memcpy(out->data, tmp, out->len);
-
   return 0;
 }
 
 static int ssl3_prf(ssl_obj *ssl,
                     Data *secret,
                     char *usage,
-                    Data *r1,
-                    Data *r2,
+                    Data *rnd1,
+                    Data *rnd2,
                     Data *out) {
-  MD5_CTX md5;
-  SHA_CTX sha;
-  Data *rnd1, *rnd2;
-  int off;
-  int i = 0, j;
-  UCHAR buf[20];
+  EVP_MD_CTX *ctx = EVP_MD_CTX_new();
+  int _status;
+  int off, i = 0;
+  UCHAR prefix[SHA_DIGEST_LENGTH], sha[SHA_DIGEST_LENGTH];
+  UCHAR block[MD5_DIGEST_LENGTH];
+  unsigned int sha_len, block_len;
 
-  rnd1 = r1;
-  rnd2 = r2;
+  if(!ctx)
+    return R_NO_MEMORY;
 
   CRDUMPD("Secret", secret);
   CRDUMPD("RND1", rnd1);
   CRDUMPD("RND2", rnd2);
 
-  MD5_Init(&md5);
-  memset(&sha, 0, sizeof(sha));
-  SHA1_Init(&sha);
-
-  for(off = 0; off < out->len; off += 16) {
-    char outbuf[16];
-    int tocpy;
-    i++;
-
-    /* A, BB, CCC,  ... */
-    for(j = 0; j < i; j++) {
-      buf[j] = 64 + i;
-    }
-
-    SHA1_Update(&sha, buf, i);
-    CRDUMP("BUF", buf, i);
-    if(secret)
-      SHA1_Update(&sha, secret->data, secret->len);
-    CRDUMPD("secret", secret);
-
-    if(!strcmp(usage, "client write key") ||
-       !strcmp(usage, "server write key")) {
-      SHA1_Update(&sha, rnd2->data, rnd2->len);
-      CRDUMPD("rnd2", rnd2);
-      SHA1_Update(&sha, rnd1->data, rnd1->len);
-      CRDUMPD("rnd1", rnd1);
-    } else {
-      SHA1_Update(&sha, rnd1->data, rnd1->len);
-      CRDUMPD("rnd1", rnd1);
-      SHA1_Update(&sha, rnd2->data, rnd2->len);
-      CRDUMPD("rnd2", rnd2);
-    }
-
-    SHA1_Final(buf, &sha);
-    CRDUMP("SHA out", buf, 20);
-
-    SHA1_Init(&sha);
-
-    MD5_Update(&md5, secret->data, secret->len);
-    MD5_Update(&md5, buf, 20);
-    MD5_Final((unsigned char *)outbuf, &md5);
-    tocpy = MIN(out->len - off, 16);
-    memcpy(out->data + off, outbuf, tocpy);
-    CRDUMP("MD5 out", (UCHAR *)outbuf, 16);
-
-    MD5_Init(&md5);
+  if(!strcmp(usage, "client write key") ||
+     !strcmp(usage, "server write key")) {
+    Data *tmp = rnd1;
+    rnd1 = rnd2;
+    rnd2 = tmp;
   }
 
-  return 0;
+  for(off = 0; off < out->len; off += sizeof(block)) {
+    int tocpy = MIN(out->len - off, sizeof(block));
+
+    if(++i > sizeof(prefix))
+      ABORT(R_INTERNAL);
+    /* A, BB, CCC, ... */
+    memset(prefix, 'A' + i - 1, i);
+    if(EVP_DigestInit_ex(ctx, EVP_sha1(), NULL) != 1 ||
+       EVP_DigestUpdate(ctx, prefix, i) != 1 ||
+       EVP_DigestUpdate(ctx, secret->data, secret->len) != 1 ||
+       EVP_DigestUpdate(ctx, rnd1->data, rnd1->len) != 1 ||
+       EVP_DigestUpdate(ctx, rnd2->data, rnd2->len) != 1 ||
+       EVP_DigestFinal_ex(ctx, sha, &sha_len) != 1 ||
+       EVP_DigestInit_ex(ctx, EVP_md5(), NULL) != 1 ||
+       EVP_DigestUpdate(ctx, secret->data, secret->len) != 1 ||
+       EVP_DigestUpdate(ctx, sha, sha_len) != 1 ||
+       EVP_DigestFinal_ex(ctx, block, &block_len) != 1)
+      ABORT(R_INTERNAL);
+
+    memcpy(out->data + off, block, tocpy);
+    CRDUMP("SHA out", sha, sha_len);
+    CRDUMP("MD5 out", block, block_len);
+  }
+
+  _status = 0;
+abort:
+  EVP_MD_CTX_free(ctx);
+  return _status;
 }
 
 static int ssl_generate_keying_material(ssl_obj *ssl, ssl_decoder *d) {
-  Data *key_block = 0, temp;
+  Data *key_block = 0, temp = {0};
   UCHAR _iv_c[8], _iv_s[8];
   UCHAR _key_c[16], _key_s[16];
   int needed;
@@ -954,7 +999,6 @@ static int ssl_generate_keying_material(ssl_obj *ssl, ssl_decoder *d) {
       if((r = ssl_generate_session_hash(ssl, d)))
         ABORT(r);
 
-      temp.len = 0;
       if((r = PRF(ssl, d->PMS, "extended master secret", d->session_hash, &temp,
                   d->MS)))
         ABORT(r);
@@ -1044,20 +1088,14 @@ static int ssl_generate_keying_material(ssl_obj *ssl, ssl_decoder *d) {
     }
 
     if(ssl->version == SSLV3_VERSION) {
-      MD5_CTX md5;
-
-      MD5_Init(&md5);
-      MD5_Update(&md5, c_wk, ssl->cs->eff_bits / 8);
-      MD5_Update(&md5, d->client_random->data, d->client_random->len);
-      MD5_Update(&md5, d->server_random->data, d->server_random->len);
-      MD5_Final(_key_c, &md5);
+      INIT_DATA(k, c_wk, ssl->cs->eff_bits / 8);
+      if((r = ssl3_export_md5(&k, d->client_random, d->server_random, _key_c)))
+        ABORT(r);
       c_wk = _key_c;
 
-      MD5_Init(&md5);
-      MD5_Update(&md5, s_wk, ssl->cs->eff_bits / 8);
-      MD5_Update(&md5, d->server_random->data, d->server_random->len);
-      MD5_Update(&md5, d->client_random->data, d->client_random->len);
-      MD5_Final(_key_s, &md5);
+      INIT_DATA(k, s_wk, ssl->cs->eff_bits / 8);
+      if((r = ssl3_export_md5(&k, d->server_random, d->client_random, _key_s)))
+        ABORT(r);
       s_wk = _key_s;
     } else {
       ATTACH_DATA(key_c, _key_c);

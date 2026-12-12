@@ -150,6 +150,15 @@ if(BUILD_TESTING)
                 $<TARGET_FILE:ssldump>
                 ${PROJECT_SOURCE_DIR}/samples/tls1.2_ticket.pcap
         )
+        find_program(OPENSSL_EXECUTABLE openssl)
+        if(OPENSSL_EXECUTABLE)
+            add_test(NAME tls12_rsa
+                COMMAND ${Python3_EXECUTABLE} -B
+                    ${PROJECT_SOURCE_DIR}/tests/test_tls12_rsa.py
+                    $<TARGET_FILE:ssldump>
+                    ${OPENSSL_EXECUTABLE}
+            )
+        endif()
         foreach(mode IN ITEMS gcm ccm)
             add_test(NAME tls13_sm4_${mode}
                 COMMAND ${Python3_EXECUTABLE}
