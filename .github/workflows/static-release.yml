@@ -1,0 +1,73 @@
+name: Static Linux release builds
+
+on:
+  release:
+    types: [published]
+  pull_request:
+    paths:
+      - .github/workflows/static-release.yml
+      - .github/scripts/build-static-release.sh
+      - .github/scripts/static-release-notices.txt
+      - pcap/sys.c
+      - CMakeLists.txt
+      - cmake/**
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+
+jobs:
+  build:
+    name: Build Linux ${{ matrix.arch }}
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      matrix:
+        include:
+          - arch: x86_64
+            runner: ubuntu-24.04
+          - arch: aarch64
+            runner: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build, test, and package a static executable
+        run: |
+          mkdir -p "$RUNNER_TEMP/ssldump-release"
+          docker run --rm \
+            --mount "type=bind,src=$GITHUB_WORKSPACE,dst=/source,readonly" \
+            --mount "type=bind,src=$RUNNER_TEMP/ssldump-release,dst=/out" \
+            alpine:3.23 sh /source/.github/scripts/build-static-release.sh /source /out
+      - uses: actions/upload-artifact@v7
+        with:
+          name: static-linux-${{ matrix.arch }}
+          path: ${{ runner.temp }}/ssldump-release/ssldump-linux-${{ matrix.arch }}.tar.gz
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    name: Attach binaries to the release
+    if: github.event_name == 'release' && github.event.action == 'published'
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: static-linux-*
+          path: release-assets
+          merge-multiple: true
+      - name: Upload archives and checksums
+        working-directory: release-assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          archives=(ssldump-linux-x86_64.tar.gz ssldump-linux-aarch64.tar.gz)
+          sha256sum "${archives[@]}" > SHA256SUMS
+          gh release upload --repo "$GITHUB_REPOSITORY" --clobber -- "$RELEASE_TAG" "${archives[@]}"
+          gh release upload --repo "$GITHUB_REPOSITORY" --clobber -- "$RELEASE_TAG" SHA256SUMS
