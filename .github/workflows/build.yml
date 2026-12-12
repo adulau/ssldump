@@ -51,11 +51,10 @@ jobs:
         run: ninja -C ${{github.workspace}}/build
       - name: Run regression tests
         run: ctest --test-dir build --output-on-failure
-      - name: Check certificate fingerprints with AddressSanitizer
+      - name: Run regressions with AddressSanitizer and LeakSanitizer
         if: runner.os == 'Linux' && matrix.compiler == 'cc'
         env:
-          # Keep this regression focused on invalid buffer accesses.
-          ASAN_OPTIONS: detect_leaks=0
+          ASAN_OPTIONS: detect_leaks=1
         run: |
           cmake -B build-asan -G Ninja -DDISABLE_OPTIMIZATION=ON \
             -DCMAKE_C_FLAGS="-fsanitize=address -fno-omit-frame-pointer" \

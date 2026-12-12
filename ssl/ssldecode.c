@@ -263,6 +263,10 @@ int ssl_decoder_destroy(ssl_decoder **dp) {
   r_data_destroy(&d->session_id);
   r_data_destroy(&d->PMS);
   r_data_destroy(&d->MS);
+  r_data_destroy(&d->SHTS);
+  r_data_destroy(&d->CHTS);
+  r_data_destroy(&d->STS);
+  r_data_destroy(&d->CTS);
   r_data_destroy(&d->handshake_messages);
   r_data_destroy(&d->session_hash);
   ssl_destroy_rec_decoder(&d->c_to_s);
@@ -389,13 +393,15 @@ int ssl_process_client_session_id(ssl_obj *ssl,
 
 int ssl_process_handshake_finished(ssl_obj *ssl, ssl_decoder *dec, Data *data) {
   if(ssl->version == TLSV13_VERSION) {
-    if(ssl->direction ==
-       DIR_I2R) {  // Change from handshake decoder to data traffic decoder
-      dec->c_to_s = dec->c_to_s_n;
-      dec->c_to_s_n = 0;
-    } else {
-      dec->s_to_c = dec->s_to_c_n;
-      dec->s_to_c_n = 0;
+    ssl_rec_decoder **current = &dec->s_to_c, **pending = &dec->s_to_c_n;
+    if(ssl->direction == DIR_I2R) {
+      current = &dec->c_to_s;
+      pending = &dec->c_to_s_n;
+    }
+    if(*pending) {
+      ssl_destroy_rec_decoder(current);
+      *current = *pending;
+      *pending = NULL;
     }
   }
   return 0;
@@ -596,8 +602,15 @@ abort:
 #endif
 }
 
-/* Look up the session id in the session cache and generate
-   the appropriate keying material */
+#ifdef OPENSSL
+static int ssl_destroy_cached_session(void *value) {
+  r_data_zfree(value);
+  free(value);
+  return 0;
+}
+#endif
+
+/* Save the master secret for later session resumption. */
 int ssl_save_session(ssl_obj *ssl, ssl_decoder *d) {
 #ifdef OPENSSL
   UCHAR *lookup_key = 0;
@@ -613,14 +626,14 @@ int ssl_save_session(ssl_obj *ssl, ssl_decoder *d) {
     ABORT(r);
   if((r = r_assoc_insert(d->ctx->session_cache, (char *)lookup_key,
                          lookup_key_len, (void *)msd, 0,
-                         (int (*)(void *))r_data_zfree,
+                         ssl_destroy_cached_session,
                          R_ASSOC_NEW | R_ASSOC_REPLACE)))
     ABORT(r);
 
   _status = 0;
 abort:
   if(_status) {
-    r_data_zfree(msd);
+    ssl_destroy_cached_session(msd);
   }
   FREE(lookup_key);
   return _status;
@@ -1140,170 +1153,129 @@ abort:
 }
 
 static int hkdf_expand_label(ssl_obj *ssl,
-                             ssl_decoder *d,
-                             Data *secret,
-                             char *label,
-                             Data *context,
+                             const Data *secret,
+                             const char *label,
                              uint16_t length,
-                             UCHAR **out) {
-  int r = -1;
+                             UCHAR *out) {
+  static const char prefix[] = "tls13 ";
+  const size_t prefix_len = sizeof(prefix) - 1;
+  size_t label_len = strlen(label);
   size_t outlen = length;
+  /* Length, length-prefixed label, and an empty context. */
+  UCHAR info[2 + 1 + 255 + 1];
+  UCHAR *ptr = info;
   EVP_PKEY_CTX *pctx;
+  int ok;
   const char *digest = digests[ssl->cs->dig - 0x40];
   const EVP_MD *md = EVP_get_digestbyname(digest);
+
   if(!md) {
     fprintf(stderr, "OpenSSL digest unavailable: %s\n", digest);
-    return -1;
+    return SSL_CANT_DO_CIPHER;
   }
+  if(label_len + prefix_len > 255)
+    return R_INTERNAL;
+
+  *ptr++ = length >> 8;
+  *ptr++ = length & 0xff;
+  *ptr++ = prefix_len + label_len;
+  memcpy(ptr, prefix, prefix_len);
+  ptr += prefix_len;
+  memcpy(ptr, label, label_len);
+  ptr += label_len;
+  *ptr++ = 0;
 
   pctx = EVP_PKEY_CTX_new_id(EVP_PKEY_HKDF, NULL);
-
-  Data hkdf_label;
-  UCHAR *ptr;
-
-  // Construct HkdfLabel
-  hkdf_label.data = ptr = malloc(512);
-  *(uint16_t *)ptr = ntohs(length);
-  ptr += 2;
-  *(uint8_t *)ptr++ = 6 + (label ? strlen(label) : 0);
-  memcpy(ptr, "tls13 ", 6);
-  ptr += 6;
-  if(label) {
-    memcpy(ptr, label, strlen(label));
-    ptr += strlen(label);
-  }
-  *(uint8_t *)ptr++ = context ? context->len : 0;
-  if(context) {
-    memcpy(ptr, context->data, context->len);
-    ptr += context->len;
-  }
-  hkdf_label.len = ptr - hkdf_label.data;
-  CRDUMPD("hkdf_label", &hkdf_label);
-  // Load parameters
-  *out = malloc(length);
-  if(EVP_PKEY_derive_init(pctx) <= 0) {
-    fprintf(stderr, "EVP_PKEY_derive_init failed\n");
-  }
-  /* Error */
-  if(EVP_PKEY_CTX_hkdf_mode(pctx, EVP_PKEY_HKDEF_MODE_EXPAND_ONLY) <= 0) {
-    fprintf(stderr, "EVP_PKEY_CTX_hkdf_mode failed\n");
-    goto abort;
-  }
-  if(EVP_PKEY_CTX_set_hkdf_md(pctx, md) <= 0) {
-    fprintf(stderr, "EVP_PKEY_CTX_set_hkdf_md failed\n");
-    goto abort;
-  }
-  if(EVP_PKEY_CTX_set1_hkdf_key(pctx, secret->data, secret->len) <= 0) {
-    fprintf(stderr, "EVP_PKEY_CTX_set_hkdf_md failed\n");
-    goto abort;
-  }
-  if(EVP_PKEY_CTX_add1_hkdf_info(pctx, hkdf_label.data, hkdf_label.len) <= 0) {
-    fprintf(stderr, "EVP_PKEY_CTX_add1_hkdf_info failed\n");
-    goto abort;
-  }
-  if(EVP_PKEY_derive(pctx, *out, &outlen) <= 0) {
-    fprintf(stderr, "EVP_PKEY_derive failed\n");
-    goto abort;
+  if(!pctx)
+    return R_NO_MEMORY;
+  ok = EVP_PKEY_derive_init(pctx) > 0 &&
+       EVP_PKEY_CTX_hkdf_mode(pctx, EVP_PKEY_HKDEF_MODE_EXPAND_ONLY) > 0 &&
+       EVP_PKEY_CTX_set_hkdf_md(pctx, md) > 0 &&
+       EVP_PKEY_CTX_set1_hkdf_key(pctx, secret->data, secret->len) > 0 &&
+       EVP_PKEY_CTX_add1_hkdf_info(pctx, info, ptr - info) > 0 &&
+       EVP_PKEY_derive(pctx, out, &outlen) > 0 && outlen == length;
+  EVP_PKEY_CTX_free(pctx);
+  if(!ok) {
+    ERR_print_errors_fp(stderr);
+    return SSL_CANT_DO_CIPHER;
   }
 
-  CRDUMP("out_hkdf", *out, outlen);
   return 0;
-abort:
-  ERR_print_errors_fp(stderr);
-  return r;
 }
 
-// Will update the keys for the particular direction
+static int ssl_tls13_derive_key_iv(ssl_obj *ssl, const Data *secret,
+                                   UCHAR key[EVP_MAX_KEY_LENGTH], UCHAR iv[12]) {
+  int key_len = ssl->cs->eff_bits / 8;
+  int r;
+
+  if(key_len <= 0 || key_len > EVP_MAX_KEY_LENGTH)
+    return SSL_CANT_DO_CIPHER;
+  if((r = hkdf_expand_label(ssl, secret, "key", key_len, key)))
+    return r;
+  return hkdf_expand_label(ssl, secret, "iv", 12, iv);
+}
+
 int ssl_tls13_update_keying_material(ssl_obj *ssl,
                                      ssl_decoder *d,
                                      int direction) {
-  Data *secret;
-  ssl_rec_decoder *decoder;
-  UCHAR *newsecret;
-  UCHAR *newkey;
-  UCHAR *newiv;
+  Data *secret = direction == DIR_I2R ? d->CTS : d->STS;
+  ssl_rec_decoder *decoder = direction == DIR_I2R ? d->c_to_s : d->s_to_c;
+  UCHAR next[EVP_MAX_MD_SIZE], key[EVP_MAX_KEY_LENGTH], iv[12];
+  Data newsecret;
+  int r;
 
-  if(direction == DIR_I2R) {
-    secret = d->CTS;
-    decoder = d->c_to_s;
-  } else {
-    secret = d->STS;
-    decoder = d->s_to_c;
-  }
-  hkdf_expand_label(ssl, d, secret, "traffic upd", NULL, ssl->cs->dig_len,
-                    &newsecret);
-  secret->data = newsecret;
-  hkdf_expand_label(ssl, d, secret, "key", NULL, ssl->cs->eff_bits / 8,
-                    &newkey);
-  hkdf_expand_label(ssl, d, secret, "iv", NULL, 12, &newiv);
-  tls13_update_rec_key(decoder, newkey, newiv);
+  if(!secret || !decoder || secret->len <= 0 ||
+     (size_t)secret->len > sizeof(next))
+    return SSL_CANT_DO_CIPHER;
+  INIT_DATA(newsecret, next, secret->len);
+  if((r = hkdf_expand_label(ssl, secret, "traffic upd", newsecret.len, next)))
+    return r;
+  if((r = ssl_tls13_derive_key_iv(ssl, &newsecret, key, iv)))
+    return r;
 
-  return 0;
+  memcpy(secret->data, next, newsecret.len);
+  return tls13_update_rec_key(decoder, key, iv);
+}
+
+static int ssl_tls13_create_rec_decoder(ssl_rec_decoder **decoder, ssl_obj *ssl,
+                                         const Data *secret) {
+  UCHAR key[EVP_MAX_KEY_LENGTH], iv[12];
+  int r = ssl_tls13_derive_key_iv(ssl, secret, key, iv);
+
+  if(r)
+    return r;
+  return ssl_create_rec_decoder(decoder, ssl, NULL, key, iv);
 }
 
 int ssl_tls13_generate_keying_material(ssl_obj *ssl, ssl_decoder *d) {
+  ssl_rec_decoder *c_to_s = NULL, *s_to_c = NULL;
+  ssl_rec_decoder *c_to_s_n = NULL, *s_to_c_n = NULL;
   int r, _status;
-  UCHAR *s_wk_h, *s_iv_h, *c_wk_h, *c_iv_h, *s_wk, *s_iv, *c_wk, *c_iv;
-  if(!(d->ctx->ssl_key_log_file && ssl_read_key_log_file(ssl, d) == 0 &&
-       d->SHTS && d->CHTS && d->STS && d->CTS)) {
-    ABORT(-1);
-  }
-  // It is 12 for all ciphers
-  if(hkdf_expand_label(ssl, d, d->SHTS, "key", NULL, ssl->cs->eff_bits / 8,
-                       &s_wk_h)) {
-    fprintf(stderr, "s_wk_h hkdf_expand_label failed\n");
-    ABORT(-1);
-  }
-  if(hkdf_expand_label(ssl, d, d->SHTS, "iv", NULL, 12, &s_iv_h)) {
-    fprintf(stderr, "s_iv_h hkdf_expand_label failed\n");
-    ABORT(-1);
-  }
-  if(hkdf_expand_label(ssl, d, d->CHTS, "key", NULL, ssl->cs->eff_bits / 8,
-                       &c_wk_h)) {
-    fprintf(stderr, "c_wk_h hkdf_expand_label failed\n");
-    ABORT(-1);
-  }
-  if(hkdf_expand_label(ssl, d, d->CHTS, "iv", NULL, 12, &c_iv_h)) {
-    fprintf(stderr, "c_iv_h hkdf_expand_label failed\n");
-    ABORT(-1);
-  }
-  if(hkdf_expand_label(ssl, d, d->STS, "key", NULL, ssl->cs->eff_bits / 8,
-                       &s_wk)) {
-    fprintf(stderr, "s_wk hkdf_expand_label failed\n");
-    ABORT(-1);
-  }
-  if(hkdf_expand_label(ssl, d, d->STS, "iv", NULL, 12, &s_iv)) {
-    fprintf(stderr, "s_iv hkdf_expand_label failed\n");
-    ABORT(-1);
-  }
-  if(hkdf_expand_label(ssl, d, d->CTS, "key", NULL, ssl->cs->eff_bits / 8,
-                       &c_wk)) {
-    fprintf(stderr, "c_wk hkdf_expand_label failed\n");
-    ABORT(-1);
-  }
-  if(hkdf_expand_label(ssl, d, d->CTS, "iv", NULL, 12, &c_iv)) {
-    fprintf(stderr, "c_iv hkdf_expand_label failed\n");
-    ABORT(-1);
-  }
-  CRDUMP("Server Handshake Write key", s_wk_h, ssl->cs->eff_bits / 8);
-  CRDUMP("Server Handshake IV", s_iv_h, 12);
-  CRDUMP("Client Handshake Write key", c_wk_h, ssl->cs->eff_bits / 8);
-  CRDUMP("Client Handshake IV", c_iv_h, 12);
-  CRDUMP("Server Write key", s_wk, ssl->cs->eff_bits / 8);
-  CRDUMP("Server IV", s_iv, 12);
-  CRDUMP("Client Write key", c_wk, ssl->cs->eff_bits / 8);
-  CRDUMP("Client IV", c_iv, 12);
 
-  if((r = ssl_create_rec_decoder(&d->c_to_s_n, ssl, NULL, c_wk, c_iv)))
+  if(!(d->ctx->ssl_key_log_file && ssl_read_key_log_file(ssl, d) == 0 &&
+       d->SHTS && d->CHTS && d->STS && d->CTS))
+    return -1;
+
+  if((r = ssl_tls13_create_rec_decoder(&c_to_s, ssl, d->CHTS)) ||
+     (r = ssl_tls13_create_rec_decoder(&s_to_c, ssl, d->SHTS)) ||
+     (r = ssl_tls13_create_rec_decoder(&c_to_s_n, ssl, d->CTS)) ||
+     (r = ssl_tls13_create_rec_decoder(&s_to_c_n, ssl, d->STS)))
     ABORT(r);
-  if((r = ssl_create_rec_decoder(&d->s_to_c_n, ssl, NULL, s_wk, s_iv)))
-    ABORT(r);
-  if((r = ssl_create_rec_decoder(&d->c_to_s, ssl, NULL, c_wk_h, c_iv_h)))
-    ABORT(r);
-  if((r = ssl_create_rec_decoder(&d->s_to_c, ssl, NULL, s_wk_h, s_iv_h)))
-    ABORT(r);
+
+  ssl_destroy_rec_decoder(&d->c_to_s);
+  ssl_destroy_rec_decoder(&d->s_to_c);
+  ssl_destroy_rec_decoder(&d->c_to_s_n);
+  ssl_destroy_rec_decoder(&d->s_to_c_n);
+  d->c_to_s = c_to_s;
+  d->s_to_c = s_to_c;
+  d->c_to_s_n = c_to_s_n;
+  d->s_to_c_n = s_to_c_n;
   return 0;
 abort:
+  ssl_destroy_rec_decoder(&c_to_s);
+  ssl_destroy_rec_decoder(&s_to_c);
+  ssl_destroy_rec_decoder(&c_to_s_n);
+  ssl_destroy_rec_decoder(&s_to_c_n);
   return _status;
 }
 
@@ -1311,8 +1283,12 @@ static int ssl_generate_session_hash(ssl_obj *ssl, ssl_decoder *d) {
   int r, _status, dgi;
   unsigned int len;
   const EVP_MD *md;
-  EVP_MD_CTX *dgictx = EVP_MD_CTX_create();
+  EVP_MD_CTX *dgictx = EVP_MD_CTX_new();
 
+  if(!dgictx)
+    return R_NO_MEMORY;
+
+  r_data_destroy(&d->session_hash);
   if((r = r_data_alloc(&d->session_hash, EVP_MAX_MD_SIZE)))
     ABORT(r);
 
@@ -1322,7 +1298,7 @@ static int ssl_generate_session_hash(ssl_obj *ssl, ssl_decoder *d) {
       if((md = EVP_get_digestbyname(digests[dgi])) == NULL) {
         DBG((0, "Cannot get EVP for digest %s, openssl library current?",
              digests[dgi]));
-        ERETURN(SSL_BAD_MAC);
+        ABORT(SSL_BAD_MAC);
       }
 
       EVP_DigestInit(dgictx, md);
@@ -1355,6 +1331,7 @@ static int ssl_generate_session_hash(ssl_obj *ssl, ssl_decoder *d) {
 
   _status = 0;
 abort:
+  EVP_MD_CTX_free(dgictx);
   return _status;
 }
 
@@ -1368,6 +1345,22 @@ static int read_hex_string(char *str, UCHAR *buf, int n) {
   }
   return 0;
 }
+static int ssl_replace_key_log_secret(Data **dest, char *hex, int len) {
+  Data *value = NULL;
+  int r = r_data_alloc(&value, len);
+
+  if(r)
+    return r;
+  if(read_hex_string(hex, value->data, len)) {
+    r_data_destroy(&value);
+    return R_BAD_DATA;
+  }
+
+  r_data_destroy(dest);
+  *dest = value;
+  return 0;
+}
+
 static int ssl_read_key_log_file(ssl_obj *ssl, ssl_decoder *d) {
     int r = -1;
     int _status = -1, n, i;
@@ -1402,38 +1395,33 @@ static int ssl_read_key_log_file(ssl_obj *ssl, ssl_decoder *d) {
         client_random = strtok(NULL, " ");
         secret = strtok(NULL, " ");
 
-        if (!label || !client_random || strlen(client_random) != 64 || 
-            !secret || (ssl->version == TLSV13_VERSION ? strlen(secret) != ssl->cs->dig_len * 2 : strlen(secret) != 96) ||
-            strncmp(client_random, d_client_random, 64) != 0) {
+        Data **dest = NULL;
+        int secret_len;
+
+        if (!label || !client_random || !secret ||
+            strcmp(client_random, d_client_random) != 0) {
             continue;
         }
 
-        if (!strncmp(label, "CLIENT_RANDOM", 13)) {
-            if ((r = r_data_alloc(&d->MS, 48)) || read_hex_string(secret, d->MS->data, 48)) {
-                ABORT(r);
-            }
-        } else if (ssl->version == TLSV13_VERSION) {
-            if (!strncmp(label, "SERVER_HANDSHAKE_TRAFFIC_SECRET", 31)) {
-                if ((r = r_data_alloc(&d->SHTS, ssl->cs->dig_len)) || 
-                    read_hex_string(secret, d->SHTS->data, ssl->cs->dig_len)) {
-                    ABORT(r);
-                }
-            } else if (!strncmp(label, "CLIENT_HANDSHAKE_TRAFFIC_SECRET", 31)) {
-                if ((r = r_data_alloc(&d->CHTS, ssl->cs->dig_len)) || 
-                    read_hex_string(secret, d->CHTS->data, ssl->cs->dig_len)) {
-                    ABORT(r);
-                }
-            } else if (!strncmp(label, "SERVER_TRAFFIC_SECRET_0", 23)) {
-                if ((r = r_data_alloc(&d->STS, ssl->cs->dig_len)) || 
-                    read_hex_string(secret, d->STS->data, ssl->cs->dig_len)) {
-                    ABORT(r);
-                }
-            } else if (!strncmp(label, "CLIENT_TRAFFIC_SECRET_0", 23)) {
-                if ((r = r_data_alloc(&d->CTS, ssl->cs->dig_len)) || 
-                    read_hex_string(secret, d->CTS->data, ssl->cs->dig_len)) {
-                    ABORT(r);
-                }
-            }
+        if (ssl->version == TLSV13_VERSION) {
+            secret_len = ssl->cs->dig_len;
+            if (!strcmp(label, "SERVER_HANDSHAKE_TRAFFIC_SECRET"))
+                dest = &d->SHTS;
+            else if (!strcmp(label, "CLIENT_HANDSHAKE_TRAFFIC_SECRET"))
+                dest = &d->CHTS;
+            else if (!strcmp(label, "SERVER_TRAFFIC_SECRET_0"))
+                dest = &d->STS;
+            else if (!strcmp(label, "CLIENT_TRAFFIC_SECRET_0"))
+                dest = &d->CTS;
+        } else {
+            secret_len = 48;
+            if (!strcmp(label, "CLIENT_RANDOM"))
+                dest = &d->MS;
+        }
+
+        if (dest && strlen(secret) == (size_t)secret_len * 2 &&
+            (r = ssl_replace_key_log_secret(dest, secret, secret_len))) {
+            ABORT(r);
         }
       /*
        Eventually add support for other labels defined here:

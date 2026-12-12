@@ -150,6 +150,13 @@ if(BUILD_TESTING)
                 $<TARGET_FILE:ssldump>
                 ${PROJECT_SOURCE_DIR}/samples/tls1.2_ticket.pcap
         )
+        add_test(NAME tls13_keyupdate
+            COMMAND ${Python3_EXECUTABLE}
+                ${PROJECT_SOURCE_DIR}/tests/test_tls13_keyupdate.py
+                $<TARGET_FILE:ssldump>
+                ${PROJECT_SOURCE_DIR}/samples/tls1.3_keyupdates_aes256.pcap
+                ${PROJECT_SOURCE_DIR}/samples/log.txt
+        )
         find_program(OPENSSL_EXECUTABLE openssl)
         if(OPENSSL_EXECUTABLE)
             add_test(NAME tls12_rsa

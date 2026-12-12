@@ -903,8 +903,7 @@ static int decode_HandshakeType_KeyUpdate(ssl_obj *ssl,
                                           segment *seg,
                                           Data *data) {
   LF;
-  ssl_tls13_update_keying_material(ssl, ssl->decoder, dir);
-  return 0;
+  return ssl_tls13_update_keying_material(ssl, ssl->decoder, dir);
 }
 
 decoder HandshakeType_decoder[] = {
