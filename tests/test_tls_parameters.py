@@ -41,7 +41,7 @@ def client_hello():
         (45, b"\x02\x00\x01"),
         (50, parameter_vector(0x0807)),
         (51, vector(uint16(0x001D) + vector(share))),
-        (58, b"\x01"),
+        (58, b"\x01\x00"),
     )
     body = (
         b"\x03\x03" + bytes(range(32)) + b"\x00"
